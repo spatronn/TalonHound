@@ -1082,7 +1082,11 @@ export function registerMcpTools(server, deps) {
     },
     async (args) => {
       const ctx = ctxFrom();
-      return withAuth('get_intelligence_summary', ctx, () => getIntelligenceSummary(deps.pool, args || {}));
+      return withAuth('get_intelligence_summary', ctx, async () => {
+        // withAuth serializes `outcome.body`; a bare summary object would become text: undefined.
+        const summary = await getIntelligenceSummary(deps.pool, args || {});
+        return summary?.error ? summary : { body: summary };
+      });
     }
   );
 }

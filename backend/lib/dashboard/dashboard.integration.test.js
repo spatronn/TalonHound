@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import pg from 'pg';
-import { readIocIntake, readReportIntake } from './readModel.js';
+import { readIocIntake, readPublisherContribution, readReportIntake, readReportTagRanks } from './readModel.js';
 import { tickDashboardAggregation } from './facts.js';
 
 const enabled = process.env.DASHBOARD_ITEST === '1';
@@ -176,4 +176,75 @@ test('aggregation tick is idempotent when the schema is present', opts, async ()
   const second = await tickDashboardAggregation(pool);
   assert.notEqual(first.skipped, 'schema_missing');
   assert.ok(second);
+});
+
+test('top report tags count the previous window instead of labelling every tag new', opts, async () => {
+  const marker = `dashitest-tag-${crypto.randomUUID().slice(0, 8)}`;
+  const { rows: [tag] } = await pool.query(
+    `INSERT INTO tags (name, type, slug, enabled) VALUES ($1, 'context', $1, TRUE) RETURNING id`,
+    [marker]
+  );
+  const { rows: reports } = await pool.query(
+    `INSERT INTO threat_reports (title, source_type, source_url, source_name, analysis_status, created_at)
+     VALUES ($1, 'url', $2, 'pub-a.example', 'review_required', '2026-10-28T00:00:00Z'),
+            ($3, 'url', $4, 'pub-a.example', 'review_required', '2026-10-29T00:00:00Z'),
+            ($5, 'url', $6, 'pub-b.example', 'review_required', '2026-11-03T00:00:00Z')
+     RETURNING id`,
+    [`${marker}-p1`, `https://example.invalid/${marker}-p1`, `${marker}-p2`, `https://example.invalid/${marker}-p2`,
+      `${marker}-c1`, `https://example.invalid/${marker}-c1`]
+  );
+  try {
+    for (const row of reports) {
+      await pool.query('INSERT INTO threat_report_tags (report_id, tag_id) VALUES ($1, $2)', [row.id, tag.id]);
+    }
+    const top = await readReportTagRanks(pool, window, 'available', { view: 'top', clock: 'imported', limit: 200 });
+    const item = top.items.find((row) => row.name === marker);
+    assert.ok(item, 'tag with a current-window report is ranked');
+    assert.equal(item.current, 1);
+    assert.equal(item.previous, 2);
+    assert.equal(item.delta.absolute, -1);
+    assert.notEqual(item.delta.label, 'new');
+    // A tag seen only in the previous window is not a current top tag.
+    await pool.query('DELETE FROM threat_report_tags WHERE report_id = $1', [reports[2].id]);
+    const after = await readReportTagRanks(pool, window, 'available', { view: 'top', clock: 'imported', limit: 200 });
+    assert.equal(after.items.some((row) => row.name === marker), false);
+  } finally {
+    await pool.query('DELETE FROM threat_report_tags WHERE tag_id = $1', [tag.id]);
+    await pool.query('DELETE FROM threat_reports WHERE id = ANY($1::bigint[])', [reports.map((row) => row.id)]);
+    await pool.query('DELETE FROM tags WHERE id = $1', [tag.id]);
+  }
+});
+
+test('publisher contribution counts analyst-approved candidates linked to an IOC', opts, async () => {
+  const marker = `dashitest-pub-${crypto.randomUUID().slice(0, 8)}`;
+  const publisher = `${marker}.example`;
+  const value = `${marker}-ioc.example`;
+  const { rows: [ioc] } = await pool.query(
+    `INSERT INTO ioc_items (observable, observable_type, source_name, confidence, created_at)
+     VALUES ($1, 'domain', 'dashitest', 'medium', '2026-11-03T00:00:00Z') RETURNING id, observable_type`,
+    [value]
+  );
+  const { rows: [report] } = await pool.query(
+    `INSERT INTO threat_reports (title, source_type, source_url, source_name, analysis_status, created_at)
+     VALUES ($1, 'url', $2, $3, 'review_required', '2026-11-03T00:00:00Z') RETURNING id`,
+    [marker, `https://example.invalid/${marker}`, publisher]
+  );
+  try {
+    await pool.query(
+      `INSERT INTO threat_report_candidates (report_id, candidate_type, original_value, normalized_value, review_status, matched_ioc_id, matched_ioc_observable_type)
+       VALUES ($1, 'domain', $2, $2, 'approved', $3, $4)`,
+      [report.id, value, ioc.id, ioc.observable_type]
+    );
+    await rebuild(value, 'domain');
+    const body = await readPublisherContribution(pool, window, { ioc_metrics: 'ready' });
+    const row = body.items.find((item) => item.publisher === publisher);
+    assert.ok(row, 'publisher listed');
+    assert.equal(row.new_canonical_ioc_contribution, 1);
+    assert.equal(row.previously_known_ioc_contribution, 0);
+  } finally {
+    await pool.query('DELETE FROM threat_report_candidates WHERE report_id = $1', [report.id]);
+    await pool.query('DELETE FROM threat_reports WHERE id = $1', [report.id]);
+    await pool.query('DELETE FROM ioc_items WHERE id = $1 AND observable_type = $2', [ioc.id, ioc.observable_type]);
+    await rebuild(value, 'domain');
+  }
 });

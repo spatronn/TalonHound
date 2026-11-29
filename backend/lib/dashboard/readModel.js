@@ -402,11 +402,16 @@ export async function readReportTagRanks(pool, window, comparison, { view = 'top
     params.push(window.previous.start, window.previous.end);
     prevSql = `COUNT(DISTINCT r.id) FILTER (WHERE ${col} >= $3 AND ${col} < $4)::int AS previous_n`;
   }
+  // Top keeps previous-window rows in the scan so previous_n is a real count;
+  // the current-window restriction is a HAVING on current_n, not a WHERE.
   const currentFilter = view === 'new'
     ? 'AND born.first_ever >= $1 AND born.first_ever < $2'
     : view === 'top'
-      ? `AND ${col} >= $1 AND ${col} < $2`
+      ? `AND ${col} >= ${comparison === 'available' ? '$3' : '$1'} AND ${col} < $2`
       : '';
+  const havingSql = view === 'top'
+    ? `HAVING COUNT(DISTINCT r.id) FILTER (WHERE ${col} >= $1 AND ${col} < $2) > 0`
+    : '';
   const rows = await q(pool, `
     SELECT t.id, t.name, t.created_at AS catalog_created_at,
            COUNT(DISTINCT r.id) FILTER (WHERE ${col} >= $1 AND ${col} < $2)::int AS current_n,
@@ -426,6 +431,7 @@ export async function readReportTagRanks(pool, window, comparison, { view = 'top
      WHERE t.enabled = TRUE
        ${currentFilter}
      GROUP BY t.id, t.name, t.created_at, born.first_ever
+     ${havingSql}
      ORDER BY current_n DESC, t.name
      LIMIT ${Number(limit)} OFFSET ${Number(offset)}
   `, params);
@@ -764,7 +770,7 @@ export async function readPublisherContribution(pool, window, freshness) {
                 JOIN dashboard_canonical_identities c ON c.canonical_key = m.canonical_key
                WHERE ${ACTIVE_REPORT}
                  AND r.created_at >= $1 AND r.created_at < $2
-                 AND cand.review_status = 'created_ioc'
+                 AND cand.review_status IN ('approved', 'created_ioc')
                  AND cand.matched_ioc_id IS NOT NULL
              ) s
        GROUP BY publisher
