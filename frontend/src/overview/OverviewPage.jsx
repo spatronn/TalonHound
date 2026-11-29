@@ -256,8 +256,8 @@ export function OverviewPage({ userId = null }) {
             {attention.attention?.linked_sources_awaiting_decision > 0 ? (
               <div className="ov-card"><div className="k">Linked sources awaiting a decision</div><div className="v">{formatCount(attention.attention.linked_sources_awaiting_decision)}</div></div>
             ) : null}
-            {attention.attention?.failing_feeds > 0 ? (
-              <Link className="ov-card" to="/threat-intelligence/feeds"><div className="k">Failing feeds</div><div className="v">{formatCount(attention.attention.failing_feeds)}</div></div>
+              {attention.attention?.failing_feeds > 0 ? (
+              <Link className="ov-card" to="/threat-intelligence/feeds"><div className="k">Failing feeds</div><div className="v">{formatCount(attention.attention.failing_feeds)}</div></Link>
             ) : null}
             {(attention.attention?.feeds?.items || []).filter((row) => row.silence).map((row) => (
               <Link key={row.key} className="ov-card" to={row.href}><div className="k">Unexpected silence</div><div className="v ov-warn">{row.name}</div><div className="d">Frequent schedule with no terminal run for more than three days. This is not a failure.</div></Link>

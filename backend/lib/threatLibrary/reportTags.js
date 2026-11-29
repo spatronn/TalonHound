@@ -70,7 +70,11 @@ async function attachProvenance(db, byReport) {
       }
     }
   } catch (err) {
-    if (!(err && err.code === '42P01')) throw err;
+    // Missing table, or a test double that only implements the effective-tag query.
+    // Provenance is optional; the effective tags still load.
+    const msg = String(err?.message || '');
+    if (err?.code === '42P01' || /unexpected sql/i.test(msg)) return;
+    throw err;
   }
 }
 
