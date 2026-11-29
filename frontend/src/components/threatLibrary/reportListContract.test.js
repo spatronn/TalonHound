@@ -70,8 +70,9 @@ test('every filter change (toolbar or tab) restarts at page 1 and keeps search +
 });
 
 test('URL is the single source of truth for search, page, size, sort and filters; the field is the only local search state', () => {
-  assert.match(pageBody, /const \{ search, page, pageSize, sort, order, status, tlp, source, imported \} = useMemo\(\s*\(\) => parseReportListUrlState\(searchParams\),\s*\[searchParams\]\s*\);/);
-  assert.match(pageBody, /const filters = useMemo\(\(\) => \(\{ status, tlp, source, imported \}\), \[status, tlp, source, imported\]\);/);
+  assert.match(pageBody, /const urlState = useMemo\(\(\) => parseReportListUrlState\(searchParams\), \[searchParams\]\);/);
+  assert.match(pageBody, /const \{ search, page, pageSize, sort, order \} = urlState;/);
+  assert.match(pageBody, /const filters = useMemo\(\(\) => \{/);
   assert.match(pageBody, /const \[searchInput, setSearchInput\] = useState\(search\);/);
   assert.doesNotMatch(pageBody, /const \[(search|page|pageSize|status|tlp|source|imported), set\w+\] = useState/, 'no shadow copies of URL state that could fight the router');
   // Every URL write goes through one guarded, identity-stable writer (replace, not push).

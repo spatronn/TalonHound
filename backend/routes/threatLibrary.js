@@ -594,7 +594,17 @@ export function registerThreatLibraryRoutes(app, pool, audit, deps = {}) {
         status: req.query.status,
         tlp: req.query.tlp,
         source: req.query.source,
-        imported: req.query.imported
+        imported: req.query.imported,
+        tag: req.query.tag,
+        publisher: req.query.publisher,
+        entity: req.query.entity,
+        entity_type: req.query.entity_type,
+        imported_from: req.query.imported_from,
+        imported_to: req.query.imported_to,
+        published_from: req.query.published_from,
+        published_to: req.query.published_to,
+        finalized_from: req.query.finalized_from,
+        finalized_to: req.query.finalized_to
       });
       const tagsByReport = await loadReportTagsByReportIds(pool, result.items.map((r) => r.id));
       return res.json({

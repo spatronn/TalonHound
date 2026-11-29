@@ -127,7 +127,7 @@ test('every registered tool is scope-gated and enrichment tools are registered',
 test('read tools say they never trigger enrichment; action tools say they do and cost quota', () => {
   const tools = captureTools();
   const readTools = ['lookup_ioc', 'search_iocs', 'get_ioc_context', 'get_threat_report', 'bulk_lookup_iocs',
-    'list_ioc_sources', 'list_enrichment_providers', 'get_enrichment_job'];
+    'list_ioc_sources', 'list_enrichment_providers', 'get_enrichment_job', 'get_intelligence_summary'];
   for (const name of readTools) {
     const { def } = tools.get(name);
     assert.equal(def.annotations.readOnlyHint, true, name);

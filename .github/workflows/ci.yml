@@ -90,7 +90,7 @@ jobs:
 
       - name: Run backend unit tests
         working-directory: backend
-        run: npm run test:release && npm run test:storage-lifecycle && npm run test:migrate && npm run test:sprint-smoke && npm run test:setup-wizard && npm run test:malware-families && npm run test:test-support && npm run test:mcp && npm run test:threat-library && npm run test:file-identity && npm run test:file-artifacts && npm run test:virustotal
+        run: npm run test:release && npm run test:storage-lifecycle && npm run test:migrate && npm run test:sprint-smoke && npm run test:setup-wizard && npm run test:malware-families && npm run test:test-support && npm run test:mcp && npm run test:dashboard && npm run test:threat-library && npm run test:file-identity && npm run test:file-artifacts && npm run test:virustotal
 
       - name: Threat Library evaluation gate (no silent skips)
         working-directory: backend
@@ -124,6 +124,15 @@ jobs:
       - name: Verify migrations are idempotent
         working-directory: backend
         run: npm run migrate
+
+      - name: Dashboard analytics integration (real Postgres)
+        working-directory: backend
+        env:
+          DASHBOARD_ITEST: '1'
+        run: |
+          set -o pipefail
+          npm run test:dashboard-integration | tee dashboard-output.txt
+          grep -q 'skipped 0' dashboard-output.txt
 
       - name: Fresh-install seeded sequences and migration count (real Postgres)
         working-directory: backend

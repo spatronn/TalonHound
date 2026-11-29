@@ -5,6 +5,7 @@ import { inferExactHashType } from '../fileArtifacts/hashNormalize.js';
 import { artifactAliasIocMembershipSql } from '../fileArtifacts/hashIdentitySql.js';
 import { inheritedTagIocMembershipSql } from '../threatLibrary/reportTagInheritance.js';
 import { buildEffectiveClassificationPredicate } from './classificationPredicate.js';
+import { dashboardEvidenceMembershipSql, parseDashboardEvidenceToken } from '../dashboard/evidencePredicate.js';
 
 // Compiles a validated AST into a single boolean SQL expression plus a positional
 // parameter array. EVERY user-derived value is bound as a parameter — no DSL token is
@@ -144,6 +145,8 @@ class Builder {
         return this.buildFirstSeen(node);
       case 'created_at':
         return this.buildItemDate(node, `${IOC_ALIAS}.created_at`);
+      case 'dashboard_evidence':
+        return this.buildDashboardEvidence(node);
       case 'last_seen':
         return this.buildLastSeen(node);
       case 'last_changed':
@@ -850,6 +853,13 @@ class Builder {
       return `(${maxSub} >= ${this.dateExpr(node.dates[0])} AND ${maxSub} <= ${this.dateExpr(node.dates[1])})`;
     }
     throw new Error(`Unsupported operator for last_changed: ${node.operator}`);
+  }
+
+  buildDashboardEvidence(node) {
+    if (node.operator !== 'equals') throw new Error('dashboard_evidence supports equals only');
+    const parsed = parseDashboardEvidenceToken(node.values?.[0]);
+    if (!parsed) throw new Error('Invalid dashboard evidence token');
+    return dashboardEvidenceMembershipSql(this, parsed);
   }
 }
 

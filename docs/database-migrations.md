@@ -65,7 +65,13 @@ Fresh installations apply the public forward migrations present in the repositor
 054_threat_report_finalize_exceptions.sql
 055_published_feed_curated_and_mcp_scopes.sql
 056_threat_report_source_identity.sql
+057_email_ioc_observable_type.sql
+058_threat_report_tag_provenance.sql
+059_dashboard_facts.sql
+060_dashboard_source_indexes.sql
 ```
+
+`058` adds `threat_report_tag_assertions` beside the existing effective `threat_report_tags` row and backfills historical assertions as `unknown`. `059` adds rebuildable dashboard fact tables and invalidation triggers. It does not rewrite IOC, tag, or report rows. `060` builds `created_at` indexes with `CREATE INDEX CONCURRENTLY` and is applied outside the normal migration transaction. Rollback is forward-only: drop the dashboard triggers and fact tables, and drop `threat_report_tag_assertions`. Effective report tags remain.
 
 `002_first_run_setup.sql` adds Setup Wizard columns on top of the baseline. `003_reliability_retention.sql` adds retention/cleanup support indexes for operational history. Private-development migration history before this baseline is **not** part of the public repository.
 

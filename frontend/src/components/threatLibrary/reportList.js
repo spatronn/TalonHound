@@ -81,6 +81,22 @@ const FILTER_OPTIONS = Object.freeze({
 /** URL + API parameter names of the list filters. */
 export const REPORT_LIST_FILTER_KEYS = Object.freeze(Object.keys(FILTER_OPTIONS));
 
+/** Exact dashboard drill-down params. Not enum filters. Empty values are omitted. */
+export const REPORT_LIST_EXACT_KEYS = Object.freeze([
+  'tag', 'publisher', 'entity', 'entity_type',
+  'imported_from', 'imported_to', 'published_from', 'published_to', 'finalized_from', 'finalized_to'
+]);
+
+function exactParam(key, value) {
+  if (typeof value !== 'string') return '';
+  const v = value.trim();
+  if (!v || v.length > 200) return '';
+  if (key.endsWith('_from') || key.endsWith('_to')) {
+    return Number.isFinite(Date.parse(v)) ? v : '';
+  }
+  return v;
+}
+
 /** One supported value of a filter, or '' (= no filter). */
 export function normalizeReportListFilter(key, value) {
   const options = FILTER_OPTIONS[key];
@@ -99,7 +115,8 @@ export function normalizeReportListFilters(state = {}) {
 /** True when anything narrows the list (search or any filter). */
 export function hasActiveReportListFilters(state = {}) {
   if (normalizeReportListSearch(state?.search)) return true;
-  return REPORT_LIST_FILTER_KEYS.some((key) => normalizeReportListFilter(key, state?.[key]));
+  if (REPORT_LIST_FILTER_KEYS.some((key) => normalizeReportListFilter(key, state?.[key]))) return true;
+  return REPORT_LIST_EXACT_KEYS.some((key) => exactParam(key, state?.[key]));
 }
 
 /** Option label for a filter value (e.g. tlp amber -> TLP:AMBER). */
@@ -224,6 +241,10 @@ export function buildReportListQueryParams({
   // Filters are only sent when set, so the unfiltered request is unchanged.
   const f = normalizeReportListFilters(filters);
   for (const key of REPORT_LIST_FILTER_KEYS) if (f[key]) params[key] = f[key];
+  for (const key of REPORT_LIST_EXACT_KEYS) {
+    const value = exactParam(key, filters?.[key]);
+    if (value) params[key] = value;
+  }
   return params;
 }
 
@@ -238,13 +259,19 @@ export function parseReportListUrlState(searchParams) {
   );
   const filters = {};
   for (const key of REPORT_LIST_FILTER_KEYS) filters[key] = params.get(key);
+  const exact = {};
+  for (const key of REPORT_LIST_EXACT_KEYS) {
+    const value = exactParam(key, params.get(key) || '');
+    if (value) exact[key] = value;
+  }
   return {
     search: normalizeReportListSearch(params.get(REPORT_LIST_SEARCH_PARAM) || ''),
     page: normalizeReportListPage(params.get(REPORT_LIST_PAGE_PARAM)),
     pageSize: normalizeReportListPageSize(params.get(REPORT_LIST_LIMIT_PARAM)),
     sort: parsed.sort,
     order: parsed.order,
-    ...normalizeReportListFilters(filters)
+    ...normalizeReportListFilters(filters),
+    ...exact
   };
 }
 
@@ -261,6 +288,10 @@ export function buildReportListUrlSearchParams({
   if (q) next.set(REPORT_LIST_SEARCH_PARAM, q);
   const f = normalizeReportListFilters(filters);
   for (const key of REPORT_LIST_FILTER_KEYS) if (f[key]) next.set(key, f[key]);
+  for (const key of REPORT_LIST_EXACT_KEYS) {
+    const value = exactParam(key, filters?.[key]);
+    if (value) next.set(key, value);
+  }
   const p = normalizeReportListPage(page);
   if (p > 1) next.set(REPORT_LIST_PAGE_PARAM, String(p));
   const size = normalizeReportListPageSize(pageSize);
