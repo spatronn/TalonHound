@@ -8,7 +8,7 @@
 
 import { DASHBOARD_CONTRACT_VERSION } from './contract.js';
 
-const CHUNK = 4000;
+const CHUNK = 1000;
 const INVALIDATION_BATCH = 2000;
 const LOCK_KEY = 'talonhound:dashboard-aggregation';
 
@@ -48,8 +48,10 @@ async function keysForIocs(client, ids) {
 
 async function rebuild(client, keys) {
   const unique = [...new Set(keys.filter(Boolean))];
-  for (let i = 0; i < unique.length; i += 400) {
-    await client.query('SELECT dashboard_rebuild_keys($1::text[])', [unique.slice(i, i + 400)]);
+  // Small key batches keep each rebuild on index probes. A few hundred
+  // observable keys in one call makes the partitioned IOC lookup scan every partition.
+  for (let i = 0; i < unique.length; i += 80) {
+    await client.query('SELECT dashboard_rebuild_keys($1::text[])', [unique.slice(i, i + 80)]);
   }
   return unique.length;
 }
