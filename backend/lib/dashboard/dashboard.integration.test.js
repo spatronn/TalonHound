@@ -158,7 +158,12 @@ test('deleted and superseded reports are excluded from imported counts', opts, a
   );
   try {
     const before = await readReportIntake(pool, window, 'unsupported');
-    await pool.query(`UPDATE threat_reports SET superseded_by_report_id = $2 WHERE id = $1`, [live.id, gone.id]);
+    await pool.query(
+      `UPDATE threat_reports
+          SET superseded_by_report_id = $2, superseded_at = now()
+        WHERE id = $1`,
+      [live.id, gone.id]
+    );
     const after = await readReportIntake(pool, window, 'unsupported');
     assert.equal(after.reports_imported.value, before.reports_imported.value - 1);
   } finally {
