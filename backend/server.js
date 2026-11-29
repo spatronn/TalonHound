@@ -93,6 +93,7 @@ import {
   mergeAnalystIntelligenceItem
 } from './routes/analystIntelligence.js';
 import { registerThreatLibraryRoutes } from './routes/threatLibrary.js';
+import { registerDashboardRoutes } from './routes/dashboard.js';
 import {
   loadThreatLibraryObservationClaims,
   resolveSourceObservationTimestamps,
@@ -3018,6 +3019,8 @@ registerRouteModule('enrichment_usage');
 registerAnalystIntelligenceRoutes(app, pool, auditLogService);
 registerRouteModule('analyst_intelligence');
 registerThreatLibraryRoutes(app, pool, auditLogService, { threatLibraryQueue });
+registerDashboardRoutes(app, pool);
+registerRouteModule('dashboard');
 registerRouteModule('ip_enrichment');
 registerIocExpirationRoutes(app, pool, auditLogService);
 registerRouteModule('ioc_expiration');
@@ -7178,6 +7181,15 @@ app.listen(port, async () => {
   setInterval(() => {
     tickIocListStatsNightly().catch(() => {});
   }, IOC_LIST_STATS_SCHEDULER_TICK_MS);
+  if (process.env.DASHBOARD_AGGREGATION !== '0') {
+    import('./lib/dashboard/facts.js').then(({ tickDashboardAggregation }) => {
+      const tick = () => tickDashboardAggregation(pool).catch((err) => {
+        console.error('[dashboard] aggregation tick failed', err?.message || err);
+      });
+      setTimeout(tick, 15000);
+      setInterval(tick, 60000);
+    }).catch(() => {});
+  }
   // Startup reconciliation: reclaim abandoned Published Feed ".part" temp files left by a
   // crash/restart mid-generation (only touches stale temps, never published artifacts).
   import('./lib/publishedFeedArtifact/store.js')

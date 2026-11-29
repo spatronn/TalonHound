@@ -295,8 +295,8 @@ export async function attachReportCounts(pool, report) {
  * describes the filtered set. `phase_counts` (status tabs) come from the same
  * count statement over the filtered set without the status filter.
  */
-export async function listThreatReports(pool, { limit, offset, search, sort, order, status, tlp, source, imported } = {}) {
-  const opts = parseReportListQuery({ limit, offset, search, sort, order, status, tlp, source, imported });
+export async function listThreatReports(pool, query = {}) {
+  const opts = parseReportListQuery(query);
   const where = buildReportListWhere(opts, 1);
   const statusSql = reportListStatusSql(opts.status);
   const pageWhere = statusSql ? `${where.sql} AND ${statusSql}` : where.sql;

@@ -8,8 +8,8 @@ import {
 
 test('postLoginDestination sends mustChangePassword users to change-password', () => {
   assert.equal(postLoginDestination({ mustChangePassword: true }), CHANGE_PASSWORD_PATH);
-  assert.equal(postLoginDestination({ mustChangePassword: false }), '/ioc');
-  assert.equal(postLoginDestination(null), '/ioc');
+  assert.equal(postLoginDestination({ mustChangePassword: false }), '/overview');
+  assert.equal(postLoginDestination(null), '/overview');
 });
 
 test('shouldForceChangePassword blocks app routes until password changed', () => {

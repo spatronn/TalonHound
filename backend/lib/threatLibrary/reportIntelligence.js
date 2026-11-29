@@ -312,7 +312,7 @@ export async function persistAiReportTags(db, reportId, tagNames) {
     acceptedIds.add(Number(existing.id));
     if (created) stats.created += 1;
     else stats.reused += 1;
-    const linked = await addReportTag(db, reportId, existing.id);
+    const linked = await addReportTag(db, reportId, existing.id, 'ai');
     if (linked) stats.linked += 1;
     else stats.already_linked += 1;
     stats.accepted += 1;

@@ -56,7 +56,9 @@ export const MCP_TOOL_SCOPES = Object.freeze({
   // Write tools: scope on token + ADMIN owner RBAC (see authorizeMcpTool).
   create_published_feed: [API_SCOPE.MCP_PUBLISHED_FEEDS_WRITE],
   update_published_feed: [API_SCOPE.MCP_PUBLISHED_FEEDS_WRITE],
-  regenerate_published_feed: [API_SCOPE.MCP_PUBLISHED_FEEDS_WRITE]
+  regenerate_published_feed: [API_SCOPE.MCP_PUBLISHED_FEEDS_WRITE],
+  // Dashboard analytics. Same visibility as an authenticated read of reports and IOCs.
+  get_intelligence_summary: [API_SCOPE.MCP_IOC_READ]
 });
 
 /** Tools that trigger external enrichment (side effects + provider quota). */

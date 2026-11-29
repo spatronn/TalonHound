@@ -22,6 +22,7 @@ import {
   mcpActorAuditFields
 } from './mcpIocService.js';
 import { getMcpConfig } from './mcpConfig.js';
+import { getIntelligenceSummary } from './dashboard/mcpSummary.js';
 import { mcpListEnrichmentProviders, mcpEnrichIocs, mcpGetEnrichmentJob } from './mcpEnrichmentService.js';
 import { mcpListTags, mcpAddIocTags, mcpRemoveIocTags } from './mcpTagService.js';
 import { mcpListIocsByMalwareFamily, mcpListMalwareFamilies } from './mcpMalwareFamilyService.js';
@@ -1055,6 +1056,33 @@ export function registerMcpTools(server, deps) {
     async (args) => {
       const ctx = ctxFrom();
       return withAuth('regenerate_published_feed', ctx, () => mcpRegeneratePublishedFeed(deps.pool, args, ctx));
+    }
+  );
+
+  server.registerTool(
+    'get_intelligence_summary',
+    {
+      title: 'Intelligence summary',
+      description:
+        'Read-only summary of what changed in TalonHound during a selected window: reports imported and finalized, new canonical IOCs, additional-source observations, tag and mention rankings, source contribution, operational attention, and intelligence highlights. '
+        + 'Uses the same metric contracts as the Overview page. IOC metrics stay unavailable until dashboard facts have finished building. Historical gaps are returned as limitations, not zeros. '
+        + 'Does not modify records, create feeds, trigger enrichment, reprocess reports, or finalize reports. Never triggers external/paid enrichment.',
+      inputSchema: {
+        preset: z.enum(['24h', '7d', '30d', '90d', 'custom', 'since_checkpoint']).optional(),
+        start: z.string().max(40).optional(),
+        end: z.string().max(40).optional(),
+        from: z.string().max(40).optional(),
+        to: z.string().max(40).optional(),
+        timezone: z.string().max(80).optional(),
+        clock: z.enum(['imported', 'published']).optional(),
+        sections: z.array(z.string().max(40)).max(16).optional(),
+        limit: z.number().int().min(1).max(15).optional()
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    },
+    async (args) => {
+      const ctx = ctxFrom();
+      return withAuth('get_intelligence_summary', ctx, () => getIntelligenceSummary(deps.pool, args || {}));
     }
   );
 }

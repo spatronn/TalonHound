@@ -24,5 +24,5 @@ export function shouldForceChangePassword(mustChangePassword, pathname) {
  */
 export function postLoginDestination(user) {
   if (user?.mustChangePassword) return CHANGE_PASSWORD_PATH;
-  return '/ioc';
+  return '/overview';
 }

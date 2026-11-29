@@ -26,6 +26,7 @@ import {
   postLoginDestination,
   shouldForceChangePassword
 } from './lib/passwordChangeGate.js';
+import { DashboardEvidencePage, OverviewPage } from './overview/OverviewPage.jsx';
 import {
   SEARCH_FIELDS,
   FIELD_BY_NAME,
@@ -2397,6 +2398,7 @@ function AppShell({ children }) {
         <nav className="sidebar-nav">
           <div className="sidebar-nav-section">
             <div className="sidebar-nav-section-label">Operations</div>
+            <Link to="/overview" className={navLinkClass(isActive('/overview'))}>{NavIcons.overview}<span>Overview</span></Link>
             <Link to="/ioc" className={navLinkClass(isActive('/ioc'))}>{NavIcons.iocList}<span>IOC List</span></Link>
             {canWrite ? (
               <Link to="/ioc/new" className={navLinkClass(isActive('/ioc/new'))}>{NavIcons.addIoc}<span>Add IOC</span></Link>
@@ -14821,6 +14823,7 @@ function IOCListPage() {
   ]);
   const INVALID_SYNTAX_HINT = 'Invalid search syntax. Example: ioc contains "example.com"';
 
+  const qBoot = useRef(false);
   const runDsl = useCallback(async (query, cursor, { prevStack } = {}) => {
     setDslLoading(true);
     setSearchError('');
@@ -14878,6 +14881,16 @@ function IOCListPage() {
       setDslLoading(false);
     }
   }, [pageSize]);
+
+  useEffect(() => {
+    if (qBoot.current) return;
+    const q = String(searchParams.get('q') || '').trim();
+    if (!q) return;
+    qBoot.current = true;
+    setSearchInput(q);
+    setAppliedQuery(q);
+    runDsl(q, null, { prevStack: [] });
+  }, [searchParams, runDsl]);
 
   function applyDsl() {
     const query = String(searchInput || '').trim();
@@ -19927,7 +19940,7 @@ function ChangePasswordPage() {
       return;
     }
     if (authState === 'authed' && !mustChangePassword) {
-      navigate('/ioc', { replace: true });
+      navigate('/overview', { replace: true });
     }
   }, [authState, mustChangePassword, navigate]);
 
@@ -19947,7 +19960,7 @@ function ChangePasswordPage() {
           <h1>Change password</h1>
           <p className="sub">You must set a new password before continuing.</p>
 
-          <ChangePasswordForm variant="auth" onSuccess={() => navigate('/ioc', { replace: true })} />
+          <ChangePasswordForm variant="auth" onSuccess={() => navigate('/overview', { replace: true })} />
         </div>
 
         <p className="foot">TalonHound Console</p>
@@ -19983,6 +19996,15 @@ function Protected({ children }) {
   return children;
 }
 
+function OverviewRoute() {
+  const { userId } = useSession();
+  return <AppShell><OverviewPage userId={userId} /></AppShell>;
+}
+
+function EvidenceRoute() {
+  return <AppShell><DashboardEvidencePage /></AppShell>;
+}
+
 function DefaultRedirect() {
   const { authState, mustChangePassword } = useSession();
 
@@ -19991,7 +20013,7 @@ function DefaultRedirect() {
   }
   if (authState === 'anon') return <Navigate to="/login" replace />;
   if (mustChangePassword) return <Navigate to={CHANGE_PASSWORD_PATH} replace />;
-  return <Navigate to="/ioc" replace />;
+  return <Navigate to="/overview" replace />;
 }
 
 function App() {
@@ -20933,6 +20955,8 @@ function App() {
           <Route path="/change-password" element={<ChangePasswordPage />} />
           <Route path="/setup" element={<SetupGatePage />} />
           <Route path="/system" element={<Navigate to="/ioc" replace />} />
+          <Route path="/overview" element={<Protected><OverviewRoute /></Protected>} />
+          <Route path="/overview/evidence" element={<Protected><EvidenceRoute /></Protected>} />
           <Route path="/ioc" element={<Protected><IOCListPage /></Protected>} />
           <Route path="/watchlist" element={<Protected><WatchlistPage /></Protected>} />
           <Route path="/ioc/details/:publicId" element={<Protected><IOCDetailsPage /></Protected>} />

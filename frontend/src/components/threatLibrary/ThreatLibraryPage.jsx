@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api.js';
 import ImportIntelligenceModal from './ImportIntelligenceModal.jsx';
 import {
+  REPORT_LIST_EXACT_KEYS,
   REPORT_LIST_IMPORTED_OPTIONS,
   REPORT_LIST_PAGE_SIZE,
   REPORT_LIST_PAGE_SIZE_OPTIONS,
@@ -219,11 +220,13 @@ export default function ThreatLibraryPage({ AppShell, useSession }) {
   // (?search=&status=&tlp=&source=&imported=&page=&limit=&sort=&order=), so
   // reload, Back/Forward and shared links all land on the same list state and
   // nothing can fight the router.
-  const { search, page, pageSize, sort, order, status, tlp, source, imported } = useMemo(
-    () => parseReportListUrlState(searchParams),
-    [searchParams]
-  );
-  const filters = useMemo(() => ({ status, tlp, source, imported }), [status, tlp, source, imported]);
+  const urlState = useMemo(() => parseReportListUrlState(searchParams), [searchParams]);
+  const { search, page, pageSize, sort, order } = urlState;
+  const filters = useMemo(() => {
+    const { search: _search, page: _page, pageSize: _pageSize, sort: _sort, order: _order, ...rest } = urlState;
+    return rest;
+  }, [urlState]);
+  const { status, tlp, source, imported } = filters;
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   // Status-tab counts from the API (whole filtered set); null = not reported.
@@ -374,6 +377,9 @@ export default function ThreatLibraryPage({ AppShell, useSession }) {
             <p className="tl-lib-header__subtitle">
               Import vendor reports and intelligence bundles, review extracted indicators, and promote matched IOCs.
             </p>
+            {REPORT_LIST_EXACT_KEYS.some((key) => filters[key]) ? (
+              <p className="tl-lib-header__subtitle">Exact dashboard window is applied to this list.</p>
+            ) : null}
           </div>
           <div className="tl-lib-header__actions">
             {isAdmin ? (

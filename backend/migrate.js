@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { listRunnableMigrationFiles } from './lib/migrationFiles.js';
+import { applyConcurrentIndexMigration } from './lib/concurrentIndexMigration.js';
+import { isConcurrentIndexMigration, listRunnableMigrationFiles } from './lib/migrationFiles.js';
 import { backfillThreatActorCatalogSources } from './lib/threatActors/catalogBackfill.js';
 import { backfillReportIdentityKeys, backfillReportImportIdentity } from './lib/threatLibrary/importIdentity.js';
 import {
@@ -106,17 +107,24 @@ async function runMigrations() {
 
       const sql = await readFile(path.join(dir, file), 'utf8');
       console.log(`[migrate] applying ${file}`);
-      await client.query('BEGIN');
-      try {
-        await client.query(sql);
+      if (isConcurrentIndexMigration(sql)) {
+        // CONCURRENTLY cannot run inside a transaction. Record the migration
+        // only after every statement succeeds so a failed build is retried.
+        await applyConcurrentIndexMigration(client, sql);
         await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
-        await client.query('COMMIT');
-        appliedCount += 1;
-        console.log(`[migrate] applied ${file}`);
-      } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw err;
+      } else {
+        await client.query('BEGIN');
+        try {
+          await client.query(sql);
+          await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
+        }
       }
+      appliedCount += 1;
+      console.log(`[migrate] applied ${file}`);
     }
 
     console.log(`[migrate] done (${appliedCount} new migration(s) applied)`);

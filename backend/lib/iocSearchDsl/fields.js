@@ -132,7 +132,10 @@ export const FIELD_REGISTRY = Object.freeze({
   first_seen: { kind: 'date', operators: DATE_OPERATORS },
   last_seen: { kind: 'date', operators: DATE_OPERATORS },
   last_changed: { kind: 'date', operators: DATE_OPERATORS },
-  created_at: { kind: 'date', operators: DATE_OPERATORS }
+  created_at: { kind: 'date', operators: DATE_OPERATORS },
+  // Exact dashboard population. equals only. The value is a structured token,
+  // not a free-text tag, so it does not reuse the inherited-tag `tag` field.
+  dashboard_evidence: { kind: 'text', operators: ['equals'] }
 });
 
 export const FIELD_NAMES = Object.freeze(Object.keys(FIELD_REGISTRY));

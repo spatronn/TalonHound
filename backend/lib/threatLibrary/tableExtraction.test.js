@@ -136,7 +136,7 @@ test('internal contracts bumped for structured table extraction (product VERSION
   assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v15');
   assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v76');
   const version = fs.readFileSync(path.join(here, '..', '..', '..', 'VERSION'), 'utf8').trim();
-  assert.equal(version, '0.2.0-beta.14');
+  assert.equal(version, '0.2.0-beta.15');
 });
 
 // ---------------------------------------------------------------------------

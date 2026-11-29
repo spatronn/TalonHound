@@ -2,6 +2,17 @@
  * Migration file discovery helpers (no DB dependency — safe to import in tests).
  */
 
+/** First-line marker for index builds that must run outside a transaction. */
+export const CONCURRENT_INDEX_MIGRATION_MARKER = 'talonhound-migration: concurrent-indexes';
+
+/**
+ * CREATE INDEX CONCURRENTLY cannot run inside the migration transaction.
+ * @param {string} sql
+ */
+export function isConcurrentIndexMigration(sql) {
+  return String(sql || '').slice(0, 800).includes(CONCURRENT_INDEX_MIGRATION_MARKER);
+}
+
 /** @param {string} name */
 export function isRunnableMigrationFile(name) {
   if (!name || typeof name !== 'string') return false;

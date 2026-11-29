@@ -214,6 +214,42 @@ export function buildReportListOrderBy({ sort, order } = {}) {
   return { sql: `ORDER BY ${expressions[parsed.sort]}`, sort: parsed.sort, order: parsed.order };
 }
 
+const EXACT_TEXT_KEYS = ['tag', 'publisher', 'entity', 'entity_type'];
+const EXACT_TIME_KEYS = ['imported_from', 'imported_to', 'published_from', 'published_to', 'finalized_from', 'finalized_to'];
+const ENTITY_TYPES = new Set(['malware', 'threat_actor', 'campaign', 'tool', 'vulnerability', 'infrastructure', 'organization', 'attack_pattern']);
+
+function exactText(value) {
+  if (typeof value !== 'string') return null;
+  const v = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  if (!v || v.length > 200) return null;
+  return v;
+}
+
+function exactInstant(value) {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(raw)) return null;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toISOString();
+}
+
+/** Exact drill-down filters. Absent or invalid values are omitted, never coerced to a match-all. */
+export function parseReportListExactFilters(query = {}) {
+  const out = {};
+  for (const key of EXACT_TEXT_KEYS) {
+    const value = exactText(query[key]);
+    if (!value) continue;
+    if (key === 'entity_type' && !ENTITY_TYPES.has(value)) continue;
+    out[key] = key === 'entity_type' ? value : value;
+  }
+  for (const key of EXACT_TIME_KEYS) {
+    const value = exactInstant(query[key]);
+    if (value) out[key] = value;
+  }
+  return out;
+}
+
 export function parseReportListQuery(query = {}) {
   const lim = Math.min(Math.max(Math.floor(Number(query.limit)) || REPORT_LIST_DEFAULT_LIMIT, 1), REPORT_LIST_MAX_LIMIT);
   // Non-finite / non-integer offsets (e.g. "1e400", "abc", 2.5) fall back to 0
@@ -227,7 +263,8 @@ export function parseReportListQuery(query = {}) {
     search: normalizeReportListSearch(query.search),
     sort: parsedSort.sort,
     order: parsedSort.order,
-    ...parseReportListFilters(query)
+    ...parseReportListFilters(query),
+    ...parseReportListExactFilters(query)
   };
 }
 
@@ -245,7 +282,8 @@ export function parseReportListQuery(query = {}) {
  * @param {number} [startParamIndex]
  * @returns {{ sql: string, params: unknown[], nextParamIndex: number }}
  */
-export function buildReportListWhere({ search = '', tlp = null, source = null, imported = null } = {}, startParamIndex = 1) {
+export function buildReportListWhere(opts = {}, startParamIndex = 1) {
+  const { search = '', tlp = null, source = null, imported = null } = opts;
   const parts = ['r.deleted_at IS NULL', 'r.superseded_by_report_id IS NULL'];
   const params = [];
   let i = startParamIndex;
@@ -270,7 +308,49 @@ export function buildReportListWhere({ search = '', tlp = null, source = null, i
     parts.push(`r.source_type = $${i}`);
     i += 1;
   }
-  if (filters.imported) parts.push(REPORT_LIST_IMPORTED_WINDOWS[filters.imported]);
+  const exact = parseReportListExactFilters(opts);
+  if (filters.imported && !exact.imported_from && !exact.imported_to) {
+    parts.push(REPORT_LIST_IMPORTED_WINDOWS[filters.imported]);
+  }
+  if (exact.tag) {
+    params.push(exact.tag);
+    parts.push(`EXISTS (SELECT 1 FROM threat_report_tags rt JOIN tags t ON t.id = rt.tag_id AND t.enabled = TRUE WHERE rt.report_id = r.id AND t.name = $${i})`);
+    i += 1;
+  }
+  if (exact.publisher) {
+    params.push(exact.publisher);
+    parts.push(`COALESCE(NULLIF(btrim(r.source_name), ''), '(unnamed publisher)') = $${i}`);
+    i += 1;
+  }
+  if (exact.entity || exact.entity_type) {
+    const bits = ['re.report_id = r.id', 'e.id = re.entity_id'];
+    if (exact.entity) {
+      params.push(exact.entity);
+      bits.push(`e.name = $${i}`);
+      i += 1;
+    }
+    if (exact.entity_type) {
+      params.push(exact.entity_type);
+      bits.push(`e.entity_type = $${i}`);
+      i += 1;
+    }
+    parts.push(`EXISTS (SELECT 1 FROM threat_report_entities re JOIN threat_entities e ON ${bits.join(' AND ')})`);
+  }
+  const range = (column, fromKey, toKey) => {
+    if (exact[fromKey]) {
+      params.push(exact[fromKey]);
+      parts.push(`${column} >= $${i}::timestamptz`);
+      i += 1;
+    }
+    if (exact[toKey]) {
+      params.push(exact[toKey]);
+      parts.push(`${column} < $${i}::timestamptz`);
+      i += 1;
+    }
+  };
+  range('r.created_at', 'imported_from', 'imported_to');
+  range('r.published_at', 'published_from', 'published_to');
+  range('r.finalized_at', 'finalized_from', 'finalized_to');
   return { sql: `WHERE ${parts.join(' AND ')}`, params, nextParamIndex: i };
 }
 
