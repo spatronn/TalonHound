@@ -22,7 +22,7 @@ function extract(html) {
 }
 
 test('type resolver contract is tl-type-resolver-v29', () => {
-  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v31');
+  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v32');
 });
 
 test('positive: bare YEMPlayer.zip / Pis2rayVPN.zip under inherited C2 label stay artifacts', () => {

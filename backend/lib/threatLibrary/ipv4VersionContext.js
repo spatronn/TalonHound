@@ -16,7 +16,8 @@
 /** Dotted numeric release token (2.3.19, 9.9.7-P2, 8.2R12.1, 4.x) — any shape. */
 const VERSIONISH = String.raw`\d+(?:\.[0-9x*]+)+[a-z0-9-]*`;
 const RANGE_CONNECTOR = String.raw`(?:to|through|thru|until|-|–|—)`;
-const LIST_CONNECTOR = String.raw`(?:,|;|\/|and|or|${RANGE_CONNECTOR})`;
+// ", and" (serial comma) joins a list as one connector ("12.85.0.0, 12.84.0.0, and 12.83.0.0").
+const LIST_CONNECTOR = String.raw`(?:,\s*(?:and|or)|,|;|\/|and|or|${RANGE_CONNECTOR})`;
 /** Trailing run of earlier list members ("2.3.19 to ", "2.3.20.2, 2.3.21 and ") before the token. */
 const LIST_TAIL_RE = new RegExp(`(?:\\(?\\s*${VERSIONISH}\\s*\\)?\\s*${LIST_CONNECTOR}\\s*)+$`, 'i');
 const IPV4_SHAPE_RE = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;

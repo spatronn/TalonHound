@@ -1,20 +1,20 @@
 {
   "versions": {
-    "candidates": "tl-candidates-v76",
+    "candidates": "tl-candidates-v77",
     "zones": "tl-zones-v20",
-    "tables": "tl-table-v24",
-    "type_resolver": "tl-type-resolver-v31",
-    "html": "threat_library_html_v15",
+    "tables": "tl-table-v25",
+    "type_resolver": "tl-type-resolver-v32",
+    "html": "threat_library_html_v16",
     "pdf": "threat_library_pdf_v9",
     "quality": "tl-quality-v17",
     "metrics": "tl-benchmark-metrics-v2"
   },
   "aggregate": {
-    "cases": 118,
-    "cases_exact": 116,
+    "cases": 119,
+    "cases_exact": 117,
     "indicators": {
-      "expected": 1653,
-      "tp": 1651,
+      "expected": 1660,
+      "tp": 1658,
       "fp": 0,
       "fn": 2,
       "fn_not_extracted": 0,
@@ -28,7 +28,7 @@
     "candidate_extraction_recall": 0.9994,
     "context_only_accuracy": 1,
     "legitimate_exclusion_accuracy": 1,
-    "assertion_accuracy": 0.971,
+    "assertion_accuracy": 0.9712,
     "section_accuracy": 1,
     "non_indicators_promoted": 0,
     "ai_dependent_entries": 15,
@@ -38,7 +38,7 @@
       "warning": 3,
       "info": 36,
       "cases_flagged": 3,
-      "exact_cases": 116,
+      "exact_cases": 117,
       "exact_cases_flagged": 3,
       "failing_cases": 2,
       "failing_cases_flagged": 0
@@ -599,6 +599,28 @@
       "warning_codes": [
         "non_file_digest_reclassified"
       ]
+    },
+    "control-review-queue-36054-shapes": {
+      "members": [
+        "domain:intel.se9ly9upbhay.shop",
+        "ip:5.34.176.100",
+        "sha256:434b67dd403c74752b336fbb4fc94ee3a6fb615168e3fd31baea71d1a356ecd8",
+        "sha256:5b43284e48edee4acbab49bc5a68eb21d3a369a058d859689b6a5dd2042a5e2a",
+        "sha256:8ac6901a941788ab9675a9ec9bebdbc00074cb76f19a7d84c2e1b0ddbcee4f48",
+        "sha256:8c172c421129bda890b504e89d1bb72af477be9896b22a576920c050442b4a04",
+        "sha256:bdbbe28cde3dee061536e524bc2a14316015db0c958cad83023790d32a4f8d99"
+      ],
+      "tp": 7,
+      "fp": 0,
+      "fn": 0,
+      "fn_not_extracted": 0,
+      "fn_mistyped": 0,
+      "fn_not_member": 0,
+      "sections_correct": 0,
+      "sections_checked": 0,
+      "assertions_correct": 7,
+      "assertions_checked": 7,
+      "warning_codes": []
     },
     "control-streaming-ssr-fallback-root": {
       "members": [

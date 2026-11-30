@@ -349,8 +349,12 @@ export function readTypedTables(blocks, acc, ctx) {
     // and never asserted, whatever section the table sits in (tl-table-v9).
     // Resolution columns ("Resolved IP") are the same kind of provenance: the
     // row domain's DNS answer, not an actor address (tl-table-v11).
-    for (const col of (interp.columns || []).filter((c) => c.attribute_kind === 'reference' || c.attribute_kind === 'resolution')) {
-      const typingReason = col.attribute_kind === 'resolution' ? 'resolution_column' : 'reference_column';
+    // Legitimate-digest columns ("Legitimate Hash (SHA-256)") hold the clean
+    // file's digests the publisher prints for comparison (tl-table-v25).
+    const PROVENANCE_KINDS = new Set(['reference', 'resolution', 'legitimate']);
+    for (const col of (interp.columns || []).filter((c) => PROVENANCE_KINDS.has(c.attribute_kind))) {
+      const typingReason =
+        col.attribute_kind === 'resolution' ? 'resolution_column' : col.attribute_kind === 'legitimate' ? 'legitimate_column' : 'reference_column';
       for (const row of interp.rows || []) {
         const cell = String(row.cells?.[col.index] || '').trim();
         if (!cell) continue;
@@ -393,7 +397,7 @@ export function readTypedTables(blocks, acc, ctx) {
     }
     // Attribute columns (a certificate thumbprint or fuzzy hash beside the
     // sample) are never read as rows: record what their cells hold and why.
-    for (const col of (interp.columns || []).filter((c) => c.attribute_kind && c.attribute_kind !== 'reference' && c.attribute_kind !== 'resolution')) {
+    for (const col of (interp.columns || []).filter((c) => c.attribute_kind && !PROVENANCE_KINDS.has(c.attribute_kind))) {
       for (const row of interp.rows || []) {
         const cell = String(row.cells?.[col.index] || '').trim();
         if (cell) noteRejectedToken(cell, 'attribute_cell', block, `attribute_column:${col.attribute_kind}`, 'unsupported');
