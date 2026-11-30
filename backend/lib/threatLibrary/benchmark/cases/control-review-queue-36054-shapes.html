@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head><title>Review queue 36054 control: rowspan tampered-installer table, legitimate hash column, product versions, hostname row</title></head>
+<body>
+<article>
+<h1>Review queue 36054 control: rowspan tampered-installer table, legitimate hash column, product versions, hostname row</h1>
+<p>The installers offered on the vendor's official download page were replaced with builds that also fetch a Python remote access tool from an external server.</p>
+
+<h2>Tampering with Installation Files</h2>
+<p>The SHA-256 hashes of some installation files did not match the hash values posted on the download page. The SHA-256 hashes of the verified legitimate and malicious installation files are as follows.</p>
+<h3>Installer SHA-256 hashes</h3>
+<figure class="table">
+<table>
+<thead><tr><th>Product and Version</th><th>Legitimate Hash (SHA-256)</th><th>Malicious Hash (SHA-256)</th></tr></thead>
+<tbody>
+<tr><td rowspan="2">Q-Dir 12.85.0.0</td><td rowspan="2">F6ed37559bca28eff3379e4a87c36383e0b0913c058bf124a8b20d5ea975706d</td><td>434B67dd403c74752b336fbb4fc94ee3a6fb615168e3fd31baea71d1a356ecd8</td></tr>
+<tr><td>8Ac6901a941788ab9675a9ec9bebdbc00074cb76f19a7d84c2e1b0ddbcee4f48</td></tr>
+<tr><td rowspan="3">DesktopOK 12.82.0.0</td><td rowspan="3">68360F3a515f024a990b17ba96066b27333fe360a0e3e32b88ded9e4c23e5dd7</td><td>8C172c421129bda890b504e89d1bb72af477be9896b22a576920c050442b4a04</td></tr>
+<tr><td>5B43284e48edee4acbab49bc5a68eb21d3a369a058d859689b6a5dd2042a5e2a</td></tr>
+<tr><td>Bdbbe28cde3dee061536e524bc2a14316015db0c958cad83023790d32a4f8d99</td></tr>
+</tbody>
+</table>
+</figure>
+<p style="text-align:center">[Table 1] Legitimate and Malicious Hashes (SHA-256)</p>
+<p>Versions confirmed to have been replaced with malicious files to date include <strong>Q-Dir versions 12.85.0.0, 12.84.0.0, and 12.83.0.0, as well as DesktopOK version 12.82.0.0</strong>.</p>
+
+<h2>IOC</h2>
+<h3>SHA2</h3>
+<p>434b67dd403c74752b336fbb4fc94ee3a6fb615168e3fd31baea71d1a356ecd8<br>5b43284e48edee4acbab49bc5a68eb21d3a369a058d859689b6a5dd2042a5e2a</p>
+<h3>Network</h3>
+<table>
+<tr><td>IPv4</td><td>5[.]34[.]176[.]100</td></tr>
+<tr><td>Domains</td><td>intel[.]se9ly9upbhay[.]shop</td></tr>
+<tr><td>Hostname</td><td>kali[.]kali</td></tr>
+</table>
+</article>
+</body>
+</html>

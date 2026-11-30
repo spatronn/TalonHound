@@ -104,8 +104,26 @@ import { isValidIpAddress } from '../publicIp.js';
  * unless the publisher defanged it or stated a network relation.
  * v29 (import audit 35890–35901 P1): an angle-bracket placeholder may carry a
  * colon ("<linkid:8>", "%3Clinkid:8%3E"). It is still a template, not a URL.
+ * v32 (review queue 36054-36124): a machine-name row ("Hostname | kali[.]kali")
+ * whose last label is no delegated or private-use DNS suffix is the actor
+ * workstation's name, not a host.
  */
-export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v31';
+export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v32';
+
+/**
+ * Private-use DNS suffixes an organization's resolver serves (ICANN's reserved
+ * `.internal`, RFC 8375 `home.arpa`, the de-facto `.lan` / `.corp` / `.intranet`
+ * …): a "Hostname | update.corp.internal" row names a DNS host, never only a
+ * workstation.
+ */
+const PRIVATE_USE_DNS_SUFFIXES = new Set(['internal', 'intranet', 'lan', 'corp', 'home', 'private', 'localdomain', 'localnet', 'priv']);
+
+/** A machine-name type label ("Hostname", "Host name", "Computer Name", "NetBIOS name"). */
+const MACHINE_NAME_LABEL_RE =
+  /^(?:host\s*-?\s*names?|computer\s*-?\s*names?|machine\s*-?\s*names?|device\s*-?\s*names?|workstation(?:\s*names?)?|netbios(?:\s*names?)?)\s*[:：]?$/i;
+/** A machine-name row label right before the value ("Hostname |", "Computer name:"). */
+const MACHINE_NAME_LABEL_BEFORE_RE =
+  /(?:^|[\s|¶])(?:host\s*-?\s*name|computer\s*-?\s*name|machine\s*-?\s*name|device\s*-?\s*name|workstation(?:\s*name)?|netbios(?:\s*name)?)\s*[:|=]?\s*$/i;
 
 const TITLE_CASE_TLD_HOST_RE = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[A-Z][a-z]{1,23}$/;
 const TITLE_CASE_TLD_HOST_GLOBAL_RE = /(?<![\w.-])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[A-Z][a-z]{1,23}(?![\w-])/g;
@@ -1007,6 +1025,13 @@ export function resolveDottedToken(raw, ctx = {}) {
 
   // 1. Source-typed labels are authoritative for the reading (not for validity).
   if (declaredArtifact) return out('technical_artifact', `${label.kind}_label`, true);
+  // A machine-name label ("Hostname | kali[.]kali", "Computer name: WIN-X.lab")
+  // over a value whose last label is no delegated DNS suffix names the
+  // actor's workstation, not a resolvable host (HivePro 36057,
+  // tl-type-resolver-v32). A "Domain" label keeps its authority below.
+  if (declaredNetwork && !hasDelegatedDnsSuffix(lower) && !PRIVATE_USE_DNS_SUFFIXES.has(last) && (MACHINE_NAME_LABEL_RE.test(String(ctx.typeLabel || '').trim()) || MACHINE_NAME_LABEL_BEFORE_RE.test(before))) {
+    return out('technical_artifact', 'machine_name_label', true);
+  }
   if (declaredNetwork) {
     // Typed Domain *table* cells stay authoritative even for unusual suffixes
     // (`archive-sync.war`). A heading-inherited "Domains" label must not turn a

@@ -61,10 +61,10 @@ function runHtml(html, url = SOURCE) {
 }
 
 test('contract versions', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v76');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v77');
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v22');
-  assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v15');
-  assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v15');
+  assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v16');
+  assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v16');
   assert.equal(PDF_LAYOUT_VERSION, 'threat_library_pdf_v9');
   assert.equal(EXTRACTION_QUALITY_VERSION, 'tl-quality-v17');
   assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v8');

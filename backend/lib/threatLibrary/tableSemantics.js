@@ -125,8 +125,11 @@ function embeddedAbsoluteUrl(token) {
  * ("…/logon.aspx?uid=<target_specific_uuid>") is the published URL up to that
  * parameter, the way the text pass reads it — so a table that becomes an IOC
  * table once its email rows parse keeps its template-URL rows.
+ * v25 (review queue 36054-36124): a "Product and Version" column is a version
+ * column; a "Legitimate / Clean / Original Hash" column holds the legitimate
+ * file's digests (Context Only reference values), not the actor's samples.
  */
-export const TABLE_SEMANTICS_VERSION = 'tl-table-v24';
+export const TABLE_SEMANTICS_VERSION = 'tl-table-v25';
 
 /** "0x" + exactly an MD5 run, as one whole token (v19). 40 / 64 hex are EVM values. */
 export const HEX_LITERAL_DIGEST_RE = /^0x([0-9a-f]{32})$/i;
@@ -1110,6 +1113,14 @@ const VERSION_COLUMN_SUFFIX = /(?:affected|vulnerable|impacted|fixed|patched|ran
 const VERSION_COLUMN_RE = new RegExp(
   `^(?:${VERSION_COLUMN_PREFIX.source}\\s+)*${VERSION_COLUMN_NOUN.source}(?:\\s+${VERSION_COLUMN_SUFFIX.source})*$`
 );
+/**
+ * "Product and Version" / "Software & Version" / "Name and Version": one
+ * column naming the product with its release ("Q-Dir 12.85.0.0", ASEC
+ * 36096). The release half is still a version (tl-table-v25).
+ */
+const PRODUCT_AND_VERSION_COLUMN_RE = new RegExp(
+  `^(?:product|products|software|application|app|program|package|tool|name|product\\s+name|software\\s+name)\\s+(?:and|&)\\s+${VERSION_COLUMN_NOUN.source}$`
+);
 
 /**
  * True when a table header / header-like cell names a software-version column.
@@ -1117,7 +1128,26 @@ const VERSION_COLUMN_RE = new RegExp(
  */
 export function isVersionColumnLabel(label) {
   const norm = normalizeHeaderLabel(label);
-  return Boolean(norm) && norm.length <= 48 && VERSION_COLUMN_RE.test(norm);
+  return Boolean(norm) && norm.length <= 48 && (VERSION_COLUMN_RE.test(norm) || PRODUCT_AND_VERSION_COLUMN_RE.test(norm));
+}
+
+/**
+ * A digest column the publisher labels as the legitimate / clean / original
+ * file's hash ("Legitimate Hash (SHA-256)" beside "Malicious Hash (SHA-256)"
+ * in a tampered-installer table, ASEC 36096): reference values for integrity
+ * comparison, never the actor's samples (tl-table-v25). Anchored, so
+ * "Malicious Hash", "SHA256" or "Hash" never qualify.
+ */
+const LEGITIMATE_DIGEST_COLUMN_RE =
+  /^(?:legitimate|legit|clean|benign|original|genuine|official|authentic|unmodified|untampered|known[\s-]good|valid|vendor)\s+(?:file\s+|installer\s+|binary\s+|program\s+)?(?:hash|hashes|checksum|checksums|digest|digests|sha-?\s*256|sha-?\s*1|md-?5)(?:\s+(?:sha-?\s*256|sha-?\s*1|md-?5|values?))?$/;
+
+/**
+ * True when a table header names the legitimate (non-malicious) file's digest.
+ * @param {string} label
+ */
+export function isLegitimateDigestColumnLabel(label) {
+  const norm = normalizeHeaderLabel(label);
+  return Boolean(norm) && norm.length <= 48 && LEGITIMATE_DIGEST_COLUMN_RE.test(norm);
 }
 
 /**
@@ -1707,6 +1737,12 @@ export function interpretIocTable(block, opts = {}) {
     const stats = columnStats(rows, c);
     if (versionCols.has(c) || (header && isVersionColumnLabel(header))) {
       columns.push({ index: c, header: header || null, intent: 'other', method: 'version_column', declared_type: null, ...stats });
+      continue;
+    }
+    if (header && isLegitimateDigestColumnLabel(header)) {
+      // The legitimate file's digest, published for integrity comparison:
+      // Context Only reference values, never row Indicators (tl-table-v25).
+      columns.push({ index: c, header, intent: 'other', method: 'legitimate_column', attribute_kind: 'legitimate', declared_type: null, ...stats });
       continue;
     }
     const attributeKind = header ? attributeColumnKind(header) : null;

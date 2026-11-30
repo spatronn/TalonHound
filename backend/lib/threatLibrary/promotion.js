@@ -154,7 +154,8 @@ const NEGATIVE_PUBLISHER_POLICIES = new Set([
   'context_only_non_actionable_local',
   'context_only_reference_column',
   'context_only_table_description',
-  'context_only_resolution_column'
+  'context_only_resolution_column',
+  'context_only_legitimate_column'
 ]);
 
 const PROVIDER_POLICIES = new Set([

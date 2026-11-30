@@ -53,10 +53,12 @@ import { createTableBlock } from '../canonicalDocument.js';
  * v14 (35944): source accounting reads the page text with a separator at every
  * block boundary (accountingTextOf), so "…com.</figcaption></figure>Figure 3"
  * is no longer the token "com.Figure"; blocks are unchanged.
- * Document extractor contract is threat_library_html_v15 so Refresh rebuilds
+ * v16 (review queue 36054-36124): a rowspan cell is carried into the rows it
+ * spans, so continuation rows keep their cells under their own headers.
+ * Document extractor contract is threat_library_html_v16 so Refresh rebuilds
  * retained HTML under the current contract.
  */
-export const HTML_BLOCKS_VERSION = 'threat_library_html_v15';
+export const HTML_BLOCKS_VERSION = 'threat_library_html_v16';
 
 export function stripTags(s) {
   return String(s || '').replace(/<[^>]+>/g, ' ');
@@ -616,16 +618,40 @@ export function tableToRows(tableEl) {
     }
   };
   collectRows(tableEl, false);
+  // A cell with rowspan="N" also belongs to the next N-1 rows: carry its text
+  // into their cell lists at the same position, so a continuation row's cells
+  // stay under their own headers ("Product and Version | Legitimate Hash |
+  // Malicious Hash" with four malicious hashes per product, ASEC 36096) and
+  // are never shifted into the spanned column (threat_library_html_v16).
+  /** @type {Map<number, { text: string, left: number }>} */
+  let spans = new Map();
   for (const { el, inHead } of trs) {
     const cells = [];
     let allTh = true;
+    const carried = new Map();
+    const placeCarried = () => {
+      while (spans.has(cells.length)) {
+        const s = spans.get(cells.length);
+        const at = cells.length;
+        cells.push(s.text);
+        if (s.left > 1) carried.set(at, { text: s.text, left: s.left - 1 });
+        spans.delete(at);
+      }
+    };
     for (const child of el.children || []) {
       if (!isElement(child)) continue;
       const tag = tagOf(child);
       if (tag !== 'td' && tag !== 'th') continue;
       if (tag !== 'th') allTh = false;
-      cells.push(cellTextOf(child));
+      placeCarried();
+      const text = cellTextOf(child);
+      const rowspan = Math.min(Number.parseInt(String(child.attribs?.rowspan ?? ''), 10) || 1, 1000);
+      if (rowspan > 1) carried.set(cells.length, { text, left: rowspan - 1 });
+      cells.push(text);
     }
+    if (cells.length) placeCarried();
+    for (const [at, s] of spans) carried.set(at, s);
+    spans = carried;
     if (!cells.length) continue;
     if (!headers && !rows.length && (inHead || allTh) && cells.some((c) => c)) {
       headers = cells;

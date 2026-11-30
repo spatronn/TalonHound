@@ -611,7 +611,9 @@ export function applyEvidencePolicy(candidate, aiUpdate = null) {
     // (tl-table-v11); it is reported apart from tool reference links.
     candidate.policy_decision = occs.every((o) => o?.typing_reason === 'resolution_column')
       ? 'context_only_resolution_column'
-      : occs.every((o) => o?.reference_cell === true)
+      : occs.every((o) => o?.typing_reason === 'legitimate_column')
+        ? 'context_only_legitimate_column'
+        : occs.every((o) => o?.reference_cell === true)
         ? 'context_only_reference_column'
         : 'context_only_table_description';
     candidate.source_assertion = SOURCE_ASSERTIONS.REFERENCE_ONLY;

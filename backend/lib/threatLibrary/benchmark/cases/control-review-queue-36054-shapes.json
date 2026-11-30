@@ -1,0 +1,50 @@
+{
+  "id": "control-review-queue-36054-shapes",
+  "title": "Control: rowspan tampered-installer table with a legitimate-hash column, product-and-version cells, serial-comma version list, hostname row",
+  "publisher": "synthetic",
+  "format": "html",
+  "tags": [
+    "control",
+    "review_queue_36054",
+    "rowspan_table",
+    "legitimate_digest_column",
+    "version_column",
+    "machine_name_row",
+    "mode_a"
+  ],
+  "source": {
+    "kind": "html_file",
+    "path": "control-review-queue-36054-shapes.html",
+    "url": "https://research.example/blog/review-queue-36054-control/"
+  },
+  "ground_truth": {
+    "provenance": {
+      "method": "constructed from Need Review reports 36096 (ASEC SoftwareOK supply chain: rowspan 'Product and Version | Legitimate Hash | Malicious Hash' table) and 36057 (HivePro CVE-2026-59310 IoC table 'Hostname | kali[.]kali'), using the publishers' own values",
+      "verified_by": "construction + manual comparison with each publisher article",
+      "verified_at": "2026-11-30",
+      "notes": "Every Malicious Hash cell is a sample, including rowspan continuation rows; Legitimate Hash cells are the clean installers' digests; 12.x.0.0 are product releases; kali.kali is the actor workstation name."
+    },
+    "indicators": [
+      { "type": "sha256", "value": "434b67dd403c74752b336fbb4fc94ee3a6fb615168e3fd31baea71d1a356ecd8", "assertion": "explicit" },
+      { "type": "sha256", "value": "8ac6901a941788ab9675a9ec9bebdbc00074cb76f19a7d84c2e1b0ddbcee4f48", "assertion": "explicit" },
+      { "type": "sha256", "value": "8c172c421129bda890b504e89d1bb72af477be9896b22a576920c050442b4a04", "assertion": "explicit" },
+      { "type": "sha256", "value": "5b43284e48edee4acbab49bc5a68eb21d3a369a058d859689b6a5dd2042a5e2a", "assertion": "explicit" },
+      { "type": "sha256", "value": "bdbbe28cde3dee061536e524bc2a14316015db0c958cad83023790d32a4f8d99", "assertion": "explicit" },
+      { "type": "ip", "value": "5.34.176.100", "assertion": "explicit" },
+      { "type": "domain", "value": "intel.se9ly9upbhay.shop", "assertion": "explicit" }
+    ],
+    "context_only": [],
+    "excluded_legitimate": [
+      { "type": "sha256", "value": "f6ed37559bca28eff3379e4a87c36383e0b0913c058bf124a8b20d5ea975706d" },
+      { "type": "sha256", "value": "68360f3a515f024a990b17ba96066b27333fe360a0e3e32b88ded9e4c23e5dd7" }
+    ],
+    "not_indicators": [
+      { "type": "ip", "value": "12.85.0.0" },
+      { "type": "ip", "value": "12.84.0.0" },
+      { "type": "ip", "value": "12.83.0.0" },
+      { "type": "ip", "value": "12.82.0.0" },
+      { "type": "domain", "value": "kali.kali" }
+    ],
+    "sections": []
+  }
+}

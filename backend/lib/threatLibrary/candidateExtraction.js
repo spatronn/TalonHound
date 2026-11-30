@@ -392,8 +392,16 @@ export {
  * stays a placeholder); a body re-spelling of an appendix URL that differs only
  * in letter case ("Img_201031.Png", "uc?Export=") joins the appendix identity;
  * a CDHash / code-directory hash row is a code-signing digest (tl-digest-v10).
+ * v77 (review queue 36054-36124): threat_library_html_v16 + tl-table-v25 +
+ * tl-type-resolver-v32. A rowspan cell is carried into the rows it spans, so
+ * continuation rows keep their columns; a "Product and Version" column is a
+ * version column; a "Legitimate / Clean / Original Hash" column lists the
+ * legitimate file's digests (Context Only, never promotable); a release list
+ * with a serial comma ("12.85.0.0, 12.84.0.0, and 12.83.0.0") is read as one
+ * version list; a "Hostname" row whose last label is no delegated DNS suffix
+ * ("kali[.]kali") names a workstation, not a host.
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v76';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v77';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';
