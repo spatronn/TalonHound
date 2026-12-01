@@ -513,6 +513,15 @@ const PROVIDER_RELATION_RE =
   /\b(?:purchased?|bought|rented?|leased?|registered?\s+(?:via|through|with|at)|subscri(?:bed|be)|procur(?:ed|e)|to\s+purchase|(?:rent|purchas|bought|buy|leas|subscrib|procur|acquir)\w*\b[^.;]{0,60}?\bto\s+host|services?\s+such\s+as|infrastructure\s+provider|cloud\s+provider|hosting\s+provider|vps\s+provider|vpn\s+provider|used\s+(?:the\s+)?(?:commercial\s+)?(?:services?|providers?|vendors?|platforms?|vpn|vps|proxy|cloud(?:\s+provider)?)|from\s+(?:a\s+)?(?:vps|vpn|proxy|hosting|cloud)\s+(?:provider|vendor|service)|commercial\s+vpn)\b|satın\s+al|satın\s+ald|购买|租用|注册于/i;
 
 /**
+ * The observable is the domain being registered: "OBSERVABLE (and …) was /
+ * were registered through|via|with|at …" or "… registration of OBSERVABLE".
+ * The registrar is the provider; the registered name is the operation's own
+ * (tl-review-queue-36125).
+ */
+const REGISTERED_OBJECT_RE =
+  /\bOBSERVABLE\b(?:[^.;]|\.(?!\s|$)){0,120}?\b(?:was|were|is|are|been|being|got)\s+(?:(?:first|originally|all|also|both|later|then|subsequently)\s+)?registered\s+(?:via|through|with|at|on|in)\b|\bregistration\s+of\s+(?:the\s+)?(?:(?:domains?|hosts?|names?)\s+)?OBSERVABLE\b/i;
+
+/**
  * The observable names the platform itself ("abuse of the public Archive.org
  * service", "the legitimate Telegram API"): a hosting / service provider the
  * operation used, not infrastructure the operators own.
@@ -1764,8 +1773,12 @@ export function classifySourceRelationDetail(surroundingText, opts = {}) {
   }
 
   const operational = OPERATIONAL_RELATION_RE.test(text);
-  const providerLocal = PROVIDER_RELATION_RE.test(text) || PROVIDER_CATALOGUE_RE.test(text) || PLATFORM_SERVICE_RE.test(text);
-  const providerCatalogue = PROVIDER_RELATION_RE.test(full) || PROVIDER_CATALOGUE_RE.test(full);
+  // The registered object is never the registrar ("legal-x[.]com … were
+  // registered through NameSilo"): the registration verb names the domain's
+  // provider, not the domain itself.
+  const registeredObject = REGISTERED_OBJECT_RE.test(text) || REGISTERED_OBJECT_RE.test(full);
+  const providerLocal = !registeredObject && (PROVIDER_RELATION_RE.test(text) || PROVIDER_CATALOGUE_RE.test(text) || PLATFORM_SERVICE_RE.test(text));
+  const providerCatalogue = !registeredObject && (PROVIDER_RELATION_RE.test(full) || PROVIDER_CATALOGUE_RE.test(full));
   const provider = providerLocal || (providerCatalogue && !operational);
 
   if (operational && !provider) {

@@ -400,8 +400,16 @@ export {
  * with a serial comma ("12.85.0.0, 12.84.0.0, and 12.83.0.0") is read as one
  * version list; a "Hostname" row whose last label is no delegated DNS suffix
  * ("kali[.]kali") names a workstation, not a host.
+ * v78 (review queue 36125-36140): tl-table-v26 + tl-defang-v9. A victim
+ * heading of the IOC section whose list repeats values the publisher lists
+ * under a sibling indicator heading ("Listed Victim Domains", a victim-mapping
+ * subset of the lure domains) lists the actor's indicators, not breached
+ * organizations; a domain that "was registered through / at" a registrar (or
+ * "the registration of" it) is the registered object, never the provider; a
+ * stray "]" between a URL's host and its path ("zc.nationbj[.]com]/device/
+ * register") is a defang typo, not the end of the URL.
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v77';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v78';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';
