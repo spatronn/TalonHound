@@ -1,0 +1,44 @@
+{
+  "id": "control-review-queue-36125-shapes",
+  "title": "Control: victim-mapping lure domain list under the IOC section, registered-object narrative, stray ']' after a URL host",
+  "publisher": "synthetic",
+  "format": "html",
+  "tags": [
+    "control",
+    "review_queue_36125",
+    "victim_mapping_list",
+    "registered_object",
+    "stray_host_bracket",
+    "mode_a"
+  ],
+  "source": {
+    "kind": "html_file",
+    "path": "control-review-queue-36125-shapes.html",
+    "url": "https://research.example/blog/review-queue-36125-control/"
+  },
+  "ground_truth": {
+    "provenance": {
+      "method": "constructed from Need Review reports 36138 (ReversingLabs 'Inception' SSO vishing: IOCs > Confirmed Domains > 'Listed Victim Domains' victim-mapping subset; 'were registered through NameSilo' narrative) and 36129 (FortiGuard Flutter gambling app IOC row 'hxxps://zc.nationbj[.]com]/device/register'), using the publishers' own values",
+      "verified_by": "construction + manual comparison with each publisher article",
+      "verified_at": "2026-12-01",
+      "notes": "The victim-listed domains are the actor's lookalike lure domains (the publisher states the adversary registered them); the stray ']' is a defang typo and the published IOC is the full /device/register URL."
+    },
+    "indicators": [
+      { "type": "domain", "value": "legal-duolingo.com", "assertion": "explicit" },
+      { "type": "domain", "value": "legal-pepsico.com", "assertion": "explicit" },
+      { "type": "domain", "value": "legal-amd.com", "assertion": "explicit" },
+      { "type": "domain", "value": "legal-cigna.com", "assertion": "explicit" },
+      { "type": "domain", "value": "legal-paychex.com", "assertion": "explicit" },
+      { "type": "domain", "value": "legal-henryschein.com", "assertion": "explicit" },
+      { "type": "domain", "value": "henryschein-legal.com", "assertion": "explicit" },
+      { "type": "url", "value": "https://zc.nationbj.com/device/register", "assertion": "explicit" },
+      { "type": "url", "value": "https://reg.gitshreg611.xyz/device/register", "assertion": "explicit" }
+    ],
+    "context_only": [],
+    "excluded_legitimate": [],
+    "not_indicators": [
+      { "type": "url", "value": "https://zc.nationbj.com/" }
+    ],
+    "sections": []
+  }
+}

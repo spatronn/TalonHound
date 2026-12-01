@@ -3,7 +3,7 @@
  */
 
 import { normalizeCandidateValue } from './candidateValue.js';
-import { parseIndicatorCell, registrationAttributeRowValues, victimListingBlockValues, victimListingRowValues } from './tableSemantics.js';
+import { parseIndicatorCell, registrationAttributeRowValues, victimListingBlockValues, victimListingRowValues, victimMappingHeadings } from './tableSemantics.js';
 import { RESOLVED_TYPES } from './observableTypeResolver.js';
 import { buildRowObservation } from './sourceObservation.js';
 import { descriptionClauseAssertsRole, tableColumnLabels, versionColumnTokens, OCCURRENCE_FORMS, HISTORICAL_RESOLUTION_ROW_RE, candidateKey, relatedValuesFromDescription } from './candidateHelpers.js';
@@ -34,12 +34,21 @@ function isValueInsideSentence(cell, raw) {
 export function readTypedTables(blocks, acc, ctx) {
   const { add, deferTruncatedDigest } = acc;
   const { diagnostics, explicitTableAssertions, tableHandled, referenceColumnValues, networkEndpoints, slashDateOrder, observationNotAfter, noteRejectedToken } = ctx;
+  const victimValueKey = (v) => {
+    const n = normalizeCandidateValue(v.refanged, v.candidate_type);
+    return n?.ok ? `${n.candidateType}:${n.normalizedValue.toLowerCase()}` : null;
+  };
+  // A victim heading of the IOC section that lists the actor's own indicators
+  // again, grouped by the victims they impersonate, is no victim listing
+  // (tl-table-v26).
+  const victimMapped = victimMappingHeadings(blocks, victimValueKey);
   // Pass 0: typed indicator tables — every valid row is a source assertion with row provenance.
   for (let blockIndex = 0; blockIndex < blocks.length; blockIndex += 1) {
     const block = blocks[blockIndex];
     if (block.type !== 'table' || !block.table) {
       // A list under a victim heading ("Recent breaches") likewise names
       // breached organizations (tl-table-v24).
+      if (block.zone === 'explicit_ioc_section' && victimMapped.has(String(block.section_heading || ''))) continue;
       const victims = new Set();
       for (const v of victimListingBlockValues(block)) {
         const n = normalizeCandidateValue(v.refanged, v.candidate_type);

@@ -128,8 +128,13 @@ function embeddedAbsoluteUrl(token) {
  * v25 (review queue 36054-36124): a "Product and Version" column is a version
  * column; a "Legitimate / Clean / Original Hash" column holds the legitimate
  * file's digests (Context Only reference values), not the actor's samples.
+ * v26 (review queue 36125-36140): a victim-heading list inside the IOC section
+ * whose values the publisher also lists under a sibling indicator heading of
+ * that section ("Listed Victim Domains — a victim-mapping subset intentionally
+ * overlapping" the confirmed lure domains) maps the actor's lure domains to
+ * the victims they impersonate; it is no breached-organization listing.
  */
-export const TABLE_SEMANTICS_VERSION = 'tl-table-v25';
+export const TABLE_SEMANTICS_VERSION = 'tl-table-v26';
 
 /** "0x" + exactly an MD5 run, as one whole token (v19). 40 / 64 hex are EVM values. */
 export const HEX_LITERAL_DIGEST_RE = /^0x([0-9a-f]{32})$/i;
@@ -1284,6 +1289,43 @@ export function victimListingBlockValues(block) {
   return parseIndicatorCell(String(block.text || ''), null)
     .values.filter((v) => v.is_ioc !== false)
     .map((v) => ({ refanged: v.refanged, raw: v.raw, candidate_type: v.candidate_type }));
+}
+
+/**
+ * Victim headings of the IOC section that map the actor's own indicators to
+ * the victims they target (tl-table-v26): at least one value of the
+ * victim-heading list is also listed, outside any victim heading, in the same
+ * IOC section. A breached organization's own website is never also one of the
+ * publisher's indicators, so the overlap tells the two readings apart.
+ * @param {object[]} blocks zone-annotated blocks
+ * @param {(value: { refanged: string, candidate_type: string }) => string|null} keyOf normalized identity
+ * @returns {Set<string>} section headings whose victim lists are indicator views
+ */
+export function victimMappingHeadings(blocks, keyOf) {
+  const indicatorKeys = new Set();
+  /** @type {Map<string, Set<string>>} */
+  const victimKeysByHeading = new Map();
+  for (const block of blocks || []) {
+    if (!block || block.zone !== 'explicit_ioc_section' || block.type === 'heading' || block.table) continue;
+    const victim = isVictimListingBlock(block);
+    const keys = victim ? victimListingBlockValues(block) : parseIndicatorCell(String(block.text || ''), null).values.filter((v) => v.is_ioc !== false);
+    for (const v of keys) {
+      const key = keyOf(v);
+      if (!key) continue;
+      if (!victim) {
+        indicatorKeys.add(key);
+        continue;
+      }
+      const heading = String(block.section_heading || '');
+      if (!victimKeysByHeading.has(heading)) victimKeysByHeading.set(heading, new Set());
+      victimKeysByHeading.get(heading).add(key);
+    }
+  }
+  const mapped = new Set();
+  for (const [heading, keys] of victimKeysByHeading) {
+    if ([...keys].some((k) => indicatorKeys.has(k))) mapped.add(heading);
+  }
+  return mapped;
 }
 
 /**

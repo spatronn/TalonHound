@@ -76,6 +76,11 @@ const BRACKET_COLON_RE = /\[:\]|\(:\)|\{:\}/g;
 // hex digits, so prose such as "C++[::]" or a lone "[::]" placeholder stays
 // untouched.
 const BRACKET_DOUBLE_COLON_RE = /(?<=[0-9A-Fa-f])(?:\[::\]|\(::\)|\{::\})(?=[0-9A-Fa-f])/g;
+// A doubled closing bracket left by hand-defanging ("hxxps://zc.nationbj[.]com]/device/register",
+// Fortinet tl-defang-v9): once "[.]" is refanged, a "]" glued between a URL's
+// dotted host name and its path / port / query is stray. A host that opens
+// with "[" (an IPv6 literal) never matches, so "http://[::1]/x" stays intact.
+const STRAY_HOST_CLOSE_BRACKET_RE = /(\b(?:https?|ftps?):\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63})\](?=[/:?#])/gi;
 // Markdown-escaped bracket defang emitted verbatim by some CMSes inside code
 // spans: `evil\[.\]com`, `hxxps\[:\]//`, `evil\[.]com`. Only the escape of a
 // bracket that encloses a defang token is removed; other backslashes stay.
@@ -127,6 +132,7 @@ export function refangObservable(value) {
   // "hxxp:host" / "http:194.87…" left after bracket-colon → colon (tl-defang-v4).
   v = v.replace(COLON_NO_SLASH_SCHEME_RE, (_, scheme) => `${normalizeScheme(scheme)}://`);
   v = v.replace(SINGLE_SLASH_SCHEME_RE, (_, scheme) => `${scheme.toLowerCase()}://`);
+  v = v.replace(STRAY_HOST_CLOSE_BRACKET_RE, '$1');
   return v.trim();
 }
 
@@ -143,6 +149,7 @@ export function refangTextForExtraction(text) {
   t = t.replace(/\bmeow:\/\//gi, 'http://');
   t = t.replace(COLON_NO_SLASH_SCHEME_RE, (_, scheme) => `${normalizeScheme(scheme)}://`);
   t = t.replace(SINGLE_SLASH_SCHEME_RE, (_, scheme) => `${scheme.toLowerCase()}://`);
+  t = t.replace(STRAY_HOST_CLOSE_BRACKET_RE, '$1');
   return t;
 }
 
