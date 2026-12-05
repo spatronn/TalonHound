@@ -89,7 +89,7 @@ import { annotateSectionTree } from './sectionTree/annotate.js';
  * `ioc_section_region_dropped` when a dropped region carries an IOC section
  * heading (BI.ZONE 35901: the whole article sat in a discarded <template>).
  */
-export const EXTRACTION_QUALITY_VERSION = 'tl-quality-v17';
+export const EXTRACTION_QUALITY_VERSION = 'tl-quality-v18';
 
 export const QUALITY_SEVERITIES = Object.freeze(['info', 'warning', 'high']);
 const SEVERITY_RANK = Object.freeze({ info: 1, warning: 2, high: 3 });
@@ -630,10 +630,21 @@ export function assessExtractionQuality(input) {
       evidence: evidenceFor([d.block_id])
     });
   }
+  // Blocks whose hex values the digest reader typed as non-file identifiers
+  // (git blob ids, wallet ids, certificate / HASSH fingerprints).
+  const typedDigestBlocks = new Set();
+  for (const c of candidates) {
+    if (!c.digest_kind) continue;
+    for (const o of c.occurrences || []) if (o.block_id) typedDigestBlocks.add(o.block_id);
+  }
   for (const t of sc?.tables_not_interpreted || []) {
     // Rows inherited the section's authority without the explicit-table path:
     // every IOC value is an Indicator, so the table lost nothing.
     if (blockFullyCaptured(t.block_id, false)) continue;
+    // A table whose only IOC-shaped values were read and typed as non-file
+    // digests ("Loader git blobs | <h1> <h2>", "Wallet | 0:<hex>") lost
+    // nothing either (tl-quality-v18, review queue 36141).
+    if (!iocByBlock.get(t.block_id)?.size && typedDigestBlocks.has(t.block_id)) continue;
     push({
       code: QUALITY_CODES.AUTHORITATIVE_TABLE_NOT_INTERPRETED,
       severity: 'warning',

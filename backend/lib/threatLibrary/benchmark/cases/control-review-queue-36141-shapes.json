@@ -1,0 +1,50 @@
+{
+  "id": "control-review-queue-36141-shapes",
+  "title": "Control: TON raw wallet, null digest, certificate label with a dashed cluster note, git blob runs, HASSH, caret-escaped URL",
+  "publisher": "synthetic",
+  "format": "html",
+  "tags": [
+    "control",
+    "review_queue_36141",
+    "raw_workchain_address",
+    "degenerate_digest",
+    "parenthetical_dash_label",
+    "git_blob_run",
+    "hassh",
+    "cmd_caret_url",
+    "mode_a"
+  ],
+  "source": {
+    "kind": "html_file",
+    "path": "control-review-queue-36141-shapes.html",
+    "url": "https://research.example/blog/review-queue-36141-control/"
+  },
+  "ground_truth": {
+    "provenance": {
+      "method": "constructed from Need Review reports 36142 / 36173 (TON raw wallet '0:<hex>' in an attacker wallet table), 36150 ('GET /payload?md5=000…0' beacon), 36141 ('RDP Certificate SHA-256 (Cluster 2 - WorldStream):'), 36174 ('Loader git blobs (skill forks)' and 'tools/README.txt git blobs <h1> (17 repositories), <h2>, <h3> and <h4>' rows), 36175 (HASSH table row) and 36162 (cmd caret-escaped curl URL), using the publishers' own values; the dropper SHA-256 control is synthetic",
+      "verified_by": "construction + manual comparison with each publisher article",
+      "verified_at": "2026-12-06",
+      "notes": "Only the dropper SHA-256 is a file sample. The caret-escaped URL sits in a body command line (Context Only until an analyst promotes it); the publisher's IOC is the URL without carets."
+    },
+    "indicators": [
+      { "type": "sha256", "value": "3f1d2a3c8e6b0a9f4c7d5e2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a29", "assertion": "explicit" }
+    ],
+    "context_only": [
+      { "type": "url", "value": "https://bqdrzbyq.cn/Setup64.exe" }
+    ],
+    "excluded_legitimate": [],
+    "not_indicators": [
+      { "type": "sha256", "value": "2033556a49942224b486e70fa8beeaeae4265dc4b10adffec2326c002d30397b" },
+      { "type": "md5", "value": "00000000000000000000000000000000" },
+      { "type": "sha256", "value": "6641e154aeabb9bd9a19ac385a90233c177541635f8c1d873365f434c580d4aa" },
+      { "type": "sha1", "value": "22eef2fe3dc2526fbe1911858cbe2c3c5e6289e4" },
+      { "type": "sha1", "value": "8ec1827cd7154d94db4fa4860bbc880bc44ed02d" },
+      { "type": "sha1", "value": "0dafca7ba5c0e28885bccb2b8a42762acd425200" },
+      { "type": "sha1", "value": "b0110ef132f0e18b53562740cdb7e46e3afa9e7a" },
+      { "type": "sha1", "value": "d296a628d683c93ddfc1b5cfab2c373de3977b69" },
+      { "type": "sha1", "value": "341109cc0872e03c43cd2635a648bbf5f5e23ef7" },
+      { "type": "md5", "value": "eeca2460550b9ded084ecf2f70a75356" }
+    ],
+    "sections": []
+  }
+}

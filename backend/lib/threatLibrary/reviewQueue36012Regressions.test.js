@@ -38,7 +38,7 @@ import { elidedUrlHost, validateUrlCandidate } from './observableTypeResolver.js
 import { classifyHexDigest, DIGEST_KINDS } from './digestSemantics.js';
 
 test('review queue 36012 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v78');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v79');
 });
 
 const URL = 'https://publisher.example/advisory';
