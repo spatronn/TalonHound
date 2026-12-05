@@ -37,7 +37,7 @@ const members = (cands) =>
   cands.filter((c) => isReportIndicatorMember({ ...c, evidence: buildCandidateEvidenceRecord(c) })).map((c) => `${c.candidate_type}:${c.normalized_value}`).sort();
 
 test('contract: version, central thresholds, stable codes', () => {
-  assert.equal(EXTRACTION_QUALITY_VERSION, 'tl-quality-v17');
+  assert.equal(EXTRACTION_QUALITY_VERSION, 'tl-quality-v18');
   assert.ok(Object.isFrozen(EXTRACTION_QUALITY_THRESHOLDS));
   assert.equal(EXTRACTION_QUALITY_THRESHOLDS.orphanRunMinValues, 3);
   assert.equal(EXTRACTION_QUALITY_THRESHOLDS.appendixHeadingNonmemberMinValues, 2);
@@ -326,7 +326,7 @@ test('references after the appendix, legitimate detection tables and narrative h
     `${appendix}<h2>References</h2><ul><li>https://vendor.example/a</li><li>https://vendor.example/b</li><li>https://vendor.example/c</li></ul>`,
     `${appendix}<h2>Detection opportunities</h2><table><tr><th>File</th><th>SHA256</th><th>Note</th></tr>${['1', '2', '3']
       .map((c, i) => `<tr><td>tool${i}.exe</td><td>${c.repeat(64)}</td><td>Legitimate Windows binary</td></tr>`).join('')}</table>`,
-    `${appendix}<h2>Analysis</h2><p>Samples ${hex('e')}, ${hex('f')} and ${hex('0')} share code with older variants.</p>`
+    `${appendix}<h2>Analysis</h2><p>Samples ${hex('e')}, ${hex('f')} and ${hex('9')} share code with older variants.</p>`
   ]) {
     assert.equal(run(inner).diagnostics.quality.status, 'clean');
   }

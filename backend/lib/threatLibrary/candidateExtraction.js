@@ -408,8 +408,17 @@ export {
  * "the registration of" it) is the registered object, never the provider; a
  * stray "]" between a URL's host and its path ("zc.nationbj[.]com]/device/
  * register") is a defang typo, not the end of the URL.
+ * v79 (review queue 36141-36186): tl-digest-v11 + tl-defang-v10. A TON raw
+ * account address ("0:<64 hex>") is a wallet id, not a SHA-256; an all-zero
+ * digest ("000…0") is a null checksum; a spaced dash inside an
+ * open parenthetical ("RDP Certificate SHA-256 (Cluster 2 - WorldStream):")
+ * belongs to the label; a run of digests ("git blobs <h1> (17 repositories),
+ * <h2> and <h3>") shares its head's label, and a git object row label
+ * ("Loader git blobs") names blob ids even after a file noun; HASSH /
+ * HASSHServer are SSH handshake fingerprints; a cmd.exe caret-escaped URL
+ * ("h^tt^p^s:/^/host/Set^up.e^x^e") is read without its carets.
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v78';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v79';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';

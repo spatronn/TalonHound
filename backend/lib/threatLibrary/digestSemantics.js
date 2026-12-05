@@ -61,7 +61,9 @@ const KIND_PATTERNS = [
     DIGEST_KINDS.CERTIFICATE,
     // An Apple code-directory hash ("CDHash") digests the code signature's
     // directory, never the file: a code-signing identity (tl-digest-v10).
-    /(?:^|[^a-z0-9])(?:certificates?|certs?|x\.?509|thumbprints?|signing\s+(?:cert|key|identity)|code[\s-]*signing|cdhash(?:es)?|code[\s-]*directory(?:\s+hash(?:es)?)?|ja[34]s?|jarm|spki|subject\s+public\s+key\s+info|serial(?:\s*(?:number|no\.?|#))?)(?:[^a-z0-9]|$)/i
+    // HASSH / HASSHServer fingerprint an SSH client / server handshake the way
+    // JA3 / JARM fingerprint TLS: never a file (tl-digest-v11).
+    /(?:^|[^a-z0-9])(?:certificates?|certs?|x\.?509|thumbprints?|signing\s+(?:cert|key|identity)|code[\s-]*signing|cdhash(?:es)?|code[\s-]*directory(?:\s+hash(?:es)?)?|ja[34]s?|jarm|hassh(?:[\s_-]*server)?|spki|subject\s+public\s+key\s+info|serial(?:\s*(?:number|no\.?|#))?)(?:[^a-z0-9]|$)/i
   ],
   [
     DIGEST_KINDS.SIMILARITY,
@@ -101,6 +103,11 @@ const REGISTRY_KEY_LABEL_RE = /\b(?:run|runonce|registry|reg|hkcu|hklm|hkey_[a-z
 const FILE_NOUN_RE =
   /(?:^|[^a-z0-9])(?:files?|samples?|binar(?:y|ies)|executables?|payloads?|dlls?|exes?|loaders?|droppers?|implants?|scripts?|archives?|installers?|documents?|attachments?|malware|artifacts?|apks?|elfs?|modules?|components?|variants?|stagers?|backdoors?|trojans?|filename|file\s*name)(?:[^a-z0-9]|$)/i;
 
+/** A label names a file subject ("loader", "payload", "sample") (tl-digest-v11). */
+export function namesFileSubject(label) {
+  return FILE_NOUN_RE.test(String(label || ''));
+}
+
 /** "<digest word> of / for <subject>" in a row description: the digest's own subject. */
 const DIGEST_SUBJECT_RE = /\b(?:hash(?:es)?|digests?|fingerprints?|thumbprints?|sha-?(?:1|256|384|512)|md5)\s+(?:value\s+)?(?:of|for)\s+(?:the\s+|an?\s+)?([^.;|¶]{2,120})/i;
 
@@ -139,7 +146,12 @@ const WELL_KNOWN_DIGESTS = (() => {
  * @returns {{ algorithm: string, input: string }|null}
  */
 export function wellKnownDigest(value) {
-  return WELL_KNOWN_DIGESTS.get(String(value || '').trim().toLowerCase()) || null;
+  const v = String(value || '').trim().toLowerCase();
+  // An all-zero digest ("GET /payload?md5=000…0") is a null / unset checksum,
+  // never the digest of a sample (tl-digest-v11). Other repeated digits stay
+  // file hashes: synthetic fixtures and redacted examples use "aaa…a".
+  if (/^0{32,}$/.test(v)) return { algorithm: 'null', input: 'all_zero' };
+  return WELL_KNOWN_DIGESTS.get(v) || null;
 }
 
 /**
@@ -161,7 +173,10 @@ export function digestLabelWindow(text, value) {
   let cut = 0;
   for (const m of before.matchAll(OTHER_DIGEST_RE)) cut = m.index + m[0].length;
   before = before.slice(cut);
-  const seps = [...before.matchAll(SEPARATOR_RE)];
+  // "RDP Certificate SHA-256 (Cluster 2 - WorldStream): <v>": a spaced dash
+  // inside a still-open parenthetical belongs to the label, it does not end it
+  // (tl-digest-v11).
+  const seps = [...before.matchAll(SEPARATOR_RE)].filter((m) => !/[-–—]/.test(m[0]) || !insideOpenParen(before, m.index));
   if (!seps.length) return before.slice(-120);
   const last = seps[seps.length - 1];
   const tail = before.slice(last.index + last[0].length);
@@ -169,6 +184,15 @@ export function digestLabelWindow(text, value) {
   // "<label> | <value>": the previous cell is the label.
   const prev = seps.length >= 2 ? seps[seps.length - 2] : null;
   return before.slice(prev ? prev.index + prev[0].length : 0, last.index).slice(-120);
+}
+
+function insideOpenParen(text, at) {
+  let depth = 0;
+  for (const ch of text.slice(0, at)) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+  }
+  return depth > 0;
 }
 
 /** A label window that is only a list conjunction ("and", ",", "/"). */
@@ -188,7 +212,21 @@ function previousDigestOnLine(text, value) {
   for (const m of hay.slice(0, idx).matchAll(OTHER_DIGEST_RE)) previous = m;
   if (!previous) return null;
   const between = hay.slice(previous.index + previous[0].length, idx);
-  return CONJUNCTION_ONLY_LABEL_RE.test(between) ? previous[0] : null;
+  return CONJUNCTION_ONLY_LABEL_RE.test(between) || ANNOTATED_CONJUNCTION_RE.test(between) ? previous[0] : null;
+}
+
+/**
+ * "<h1> (17 repositories), <h2>": a short parenthetical annotation on the
+ * previous digest, then the list conjunction (tl-digest-v11).
+ */
+const ANNOTATED_CONJUNCTION_RE = /^\s*\([^()]{1,80}\)\s*(?:,|&|\/|and|or|,\s*and|,\s*or)\s*$/i;
+
+/** A label window that is only an annotation of the previous digest plus a conjunction. */
+function isRunContinuationLabel(label) {
+  // The label window stops at the run's comma, so an annotated predecessor
+  // leaves only its parenthetical ("(17 repositories)") as the label.
+  return !String(label || '').trim() || CONJUNCTION_ONLY_LABEL_RE.test(label) || ANNOTATED_CONJUNCTION_RE.test(label)
+    || /^\s*\([^()]{1,80}\)\s*$/.test(label);
 }
 
 /**
@@ -208,12 +246,20 @@ export function classifyHexDigest(text, value, opts = {}) {
   if (isOciObjectDigest(text, value)) {
     return { kind: DIGEST_KINDS.OBJECT_ID, label: 'oci', reason: 'oci_object_digest' };
   }
+  if (isRawWorkchainAddress(text, value)) {
+    return { kind: DIGEST_KINDS.IDENTIFIER, label: 'workchain', reason: 'raw_workchain_address' };
+  }
   let label = digestLabelWindow(text, value);
   // "commits <h1> and <h2>": a label that is only a conjunction after another
   // digest is that digest's label — the run shares one subject (tl-digest-v6).
-  if (CONJUNCTION_ONLY_LABEL_RE.test(label)) {
-    const previous = previousDigestOnLine(text, value);
-    if (previous) label = digestLabelWindow(text, previous);
+  // The run is followed back to its head ("git blobs <h1> (17 repositories),
+  // <h2>, <h3> and <h4>") (tl-digest-v11).
+  let current = value;
+  for (let hops = 0; hops < 12 && isRunContinuationLabel(label); hops += 1) {
+    const previous = previousDigestOnLine(text, current);
+    if (!previous) break;
+    current = previous;
+    label = digestLabelWindow(text, previous);
   }
   const own = classifyLabel(label, { bareKey: /^[0-9a-f]{16,}$/i.test(String(value || '').trim()) });
   if (own.kind !== DIGEST_KINDS.FILE || own.reason === 'file_noun_after_label') return own;
@@ -241,9 +287,17 @@ export function classifyHexDigest(text, value, opts = {}) {
   // reaches the value next to it, so a multi-value cell left the others
   // unlabelled (tl-digest-v9). A file noun on either label keeps the file reading.
   const rowLabel = String(opts.rowLabel || '').trim();
-  if (rowLabel && !FILE_NOUN_RE.test(rowLabel) && !FILE_NOUN_RE.test(label)) {
+  if (rowLabel && !FILE_NOUN_RE.test(label)) {
     const fromRowLabel = classifyLabel(rowLabel.slice(0, 120));
-    if (fromRowLabel.kind !== DIGEST_KINDS.FILE && fromRowLabel.kind !== DIGEST_KINDS.CREDENTIAL) {
+    // "Loader git blobs (skill forks)": a repository-object head noun after the
+    // file noun names what the values are — the blob ids of the loader, not
+    // loader samples (tl-digest-v11). Other kinds keep the file-noun guard.
+    // The object noun must be the label's own head, not a parenthetical note
+    // on a file ("Payload (commit build)").
+    const objectHead = fromRowLabel.kind === DIGEST_KINDS.OBJECT_ID
+      && classifyLabel(rowLabel.replace(/\([^()]*\)/g, ' ').slice(0, 120)).kind === DIGEST_KINDS.OBJECT_ID;
+    const governs = objectHead || !FILE_NOUN_RE.test(rowLabel);
+    if (governs && fromRowLabel.kind !== DIGEST_KINDS.FILE && fromRowLabel.kind !== DIGEST_KINDS.CREDENTIAL) {
       return { kind: fromRowLabel.kind, label: rowLabel, reason: `${fromRowLabel.kind}_row_label` };
     }
   }
@@ -376,6 +430,23 @@ export function isOciObjectDigest(text, value) {
   const lower = hay.toLowerCase();
   for (let at = lower.indexOf(v); at >= 0; at = lower.indexOf(v, at + v.length)) {
     if (OCI_OBJECT_LABEL_RE.test(hay.slice(Math.max(0, at - 60), at))) return true;
+  }
+  return false;
+}
+
+/**
+ * TON raw account address "<workchain>:<64 hex>" ("0:2033…397b", "-1:…"): a
+ * wallet / contract account id, not a SHA-256 of anything (tl-digest-v11).
+ * The workchain prefix must stand alone ("sha256:" / "10:" do not qualify).
+ * @param {string} text
+ * @param {string} value hex
+ */
+export function isRawWorkchainAddress(text, value) {
+  const v = String(value || '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(v)) return false;
+  const lower = refangTextForExtraction(String(text || '')).toLowerCase();
+  for (let at = lower.indexOf(v); at >= 0; at = lower.indexOf(v, at + v.length)) {
+    if (/(?:^|[^0-9a-z:_-])(?:-1|0):$/.test(lower.slice(Math.max(0, at - 4), at))) return true;
   }
   return false;
 }

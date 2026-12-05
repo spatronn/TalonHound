@@ -1,20 +1,20 @@
 {
   "versions": {
-    "candidates": "tl-candidates-v78",
+    "candidates": "tl-candidates-v79",
     "zones": "tl-zones-v20",
     "tables": "tl-table-v26",
     "type_resolver": "tl-type-resolver-v32",
     "html": "threat_library_html_v16",
     "pdf": "threat_library_pdf_v9",
-    "quality": "tl-quality-v17",
+    "quality": "tl-quality-v18",
     "metrics": "tl-benchmark-metrics-v2"
   },
   "aggregate": {
-    "cases": 120,
-    "cases_exact": 118,
+    "cases": 121,
+    "cases_exact": 119,
     "indicators": {
-      "expected": 1669,
-      "tp": 1667,
+      "expected": 1670,
+      "tp": 1668,
       "fp": 0,
       "fn": 2,
       "fn_not_extracted": 0,
@@ -36,9 +36,9 @@
     "quality": {
       "high": 0,
       "warning": 3,
-      "info": 36,
+      "info": 37,
       "cases_flagged": 3,
-      "exact_cases": 118,
+      "exact_cases": 119,
       "exact_cases_flagged": 3,
       "failing_cases": 2,
       "failing_cases_flagged": 0
@@ -645,6 +645,24 @@
       "assertions_correct": 9,
       "assertions_checked": 9,
       "warning_codes": []
+    },
+    "control-review-queue-36141-shapes": {
+      "members": [
+        "sha256:3f1d2a3c8e6b0a9f4c7d5e2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a29"
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "fn_not_extracted": 0,
+      "fn_mistyped": 0,
+      "fn_not_member": 0,
+      "sections_correct": 0,
+      "sections_checked": 0,
+      "assertions_correct": 1,
+      "assertions_checked": 1,
+      "warning_codes": [
+        "non_file_digest_reclassified"
+      ]
     },
     "control-streaming-ssr-fallback-root": {
       "members": [

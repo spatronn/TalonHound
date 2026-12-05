@@ -11,6 +11,13 @@ import { maskUserAgentReleases } from './ipv4VersionContext.js';
 
 export const DROPPED_ASSERTED_LIMIT = 40;
 export const MISSING_IDENTITIES_LIMIT = 40;
+/**
+ * Rejections that are a deliberate typing decision about the asserted value,
+ * not a lost row: a hex run on a credential / token row ("API key | <64 hex>")
+ * is a secret, never a file hash (tl-quality-v18). They stay listed in
+ * dropped_asserted_identities and deliberately_excluded for audit.
+ */
+export const DELIBERATE_DROP_REASONS = new Set(['credential_labeled_hex']);
 
 export function explicitTableIdentityKey(type, value) {
   return `${String(type || '')}\0${String(value || '')}`;
@@ -28,6 +35,7 @@ export function formatExplicitTableIdentityKey(key) {
  *     candidates_created: number,
  *     explicit_identities: number,
  *     missing_identities: string[],
+ *     deliberately_excluded: string[],
  *     dropped_asserted_identities: { type: string, value: string, reason: string }[],
  *     inconsistent: boolean
  *   }
@@ -76,9 +84,14 @@ export function createExplicitTableAssertionTracker() {
           .map((c) => String(c.normalized_value || '').toLowerCase())
       );
       const missing = [];
+      const deliberate = [];
       for (const [key, ident] of asserted) {
         if (createdKeys.has(key) || createdKeys.has(aliases.get(key))) continue;
         if (ident.type === 'domain' && typedAsArtifact.has(String(ident.value || '').toLowerCase())) continue;
+        if (DELIBERATE_DROP_REASONS.has(dropped.get(key)?.reason)) {
+          deliberate.push(formatExplicitTableIdentityKey(key));
+          continue;
+        }
         missing.push(formatExplicitTableIdentityKey(key));
         if (!dropped.has(key)) rememberDropped(ident.type, ident.value, 'not_materialized');
       }
@@ -86,6 +99,7 @@ export function createExplicitTableAssertionTracker() {
         candidates_created: created.length,
         explicit_identities: asserted.size,
         missing_identities: missing.slice(0, MISSING_IDENTITIES_LIMIT),
+        deliberately_excluded: deliberate.slice(0, MISSING_IDENTITIES_LIMIT),
         dropped_asserted_identities: [...dropped.values()].slice(0, DROPPED_ASSERTED_LIMIT),
         inconsistent: missing.length > 0
       };

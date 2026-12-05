@@ -105,8 +105,22 @@ function normalizeScheme(scheme) {
   return String(scheme || '').toLowerCase().replace('hxxp', 'http');
 }
 
+/**
+ * cmd.exe caret escapes inside a URL ("h^tt^p^s:/^/bq^dr^zbyq.cn/Set^up^64.e^x^e"):
+ * the shell drops every unquoted caret, so the command fetches the URL without
+ * them. Only a token whose scheme is spelled with carets is rewritten — a caret
+ * elsewhere in prose, a path or a regex is left alone (tl-defang-v10, review
+ * queue 36141).
+ */
+const CMD_CARET_URL_RE = /\b(h\^*(?:x\^*x|t\^*t)\^*p\^*s?\^*:\^*\/\^*\/)([^\s"'<>`&|]*)/gi;
+
+export function unescapeCmdCaretUrls(text) {
+  return String(text || '').replace(CMD_CARET_URL_RE, (m, scheme, rest) =>
+    (scheme.includes('^') ? `${scheme}${rest}`.replace(/\^/g, '') : m));
+}
+
 function refangSchemes(text) {
-  return String(text || '')
+  return unescapeCmdCaretUrls(String(text || ''))
     .replace(ESCAPED_SLASH_SCHEME_RE, (_, scheme, rest) => `${normalizeScheme(scheme)}://${rest.replace(/\\\//g, '/')}`)
     .replace(SPLIT_BRACKET_SCHEME_RE, (m, scheme, inner, outer) =>
       (inner.length + outer.length === 2 ? `${normalizeScheme(scheme)}://` : m))

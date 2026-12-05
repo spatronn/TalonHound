@@ -1,4 +1,7 @@
-FROM node:24-alpine
+# Pinned to the Alpine release production runs (3.24): the floating
+# node:24-alpine moved to an Alpine without postgresql16-client, which the
+# DB backup / restore tooling needs to match the postgres:16 server.
+FROM node:24-alpine3.24
 
 ARG BUILD_VERSION=dev
 ARG BUILD_COMMIT=unknown

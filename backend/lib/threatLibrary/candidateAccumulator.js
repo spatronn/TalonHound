@@ -13,7 +13,7 @@ import { isCredentialLabeledHex, isIndicatorRowShape, lineContainingObservable, 
 import { FILE_EXT_HINT, NON_NETWORK_RESOLVED_TYPES, RESOLVED_TYPES, buildTypeResolutionRecord, elidedUrlHost, hasDelegatedDnsSuffix, isMutexLabeledValue, parseArtifactTypeLabel } from './observableTypeResolver.js';
 import { isOnlyEmbeddedInDnsHostname } from './sourceOccurrence.js';
 import { isDescriptionColumnMention } from './tableSemantics.js';
-import { DIGEST_KINDS, NON_FILE_DIGEST_KINDS, classifyHexDigest, coreferencedObjectDigest, digestRowLabel } from './digestSemantics.js';
+import { DIGEST_KINDS, NON_FILE_DIGEST_KINDS, classifyHexDigest, coreferencedObjectDigest, digestRowLabel, namesFileSubject } from './digestSemantics.js';
 import { samePublisherHostFamily, surroundingWindow, URL_SCHEME_PREFIX_RE, markTruncatedUrlDuplicates, MAX_TABLE_ROWS_PER_CANDIDATE, OCCURRENCE_FORMS, annotatedDigestWindow, locateInBlockText, HASH_CANDIDATE_TYPES, MIN_TRUNCATED_DIGEST_PREFIX, candidateKey, digestColumnHeader, malwareConfigSlotKey } from './candidateHelpers.js';
 
 /**
@@ -413,12 +413,21 @@ export function createCandidateAccumulator(ctx) {
       const columnHeader = extra.tableRow?.column_header || digestColumnHeader(block, n.normalizedValue);
       // In a "<hash> (<label>)" run the label is the parenthetical after the
       // hash, never the previous row's ("… (Ligolo TLS certificate) <hash> (agent)").
-      const labelled = classifyHexDigest(annotatedDigestWindow(line, n.normalizedValue) || line, n.normalizedValue, {
+      const digestCtx = {
         scopeLabel,
         columnHeader,
         rowLabel: digestRowLabel(block, n.normalizedValue),
         rowDescription: extra.tableRow?.description || null
-      });
+      };
+      const annotated = annotatedDigestWindow(line, n.normalizedValue);
+      let labelled = classifyHexDigest(annotated || line, n.normalizedValue, digestCtx);
+      // A neutral note after the digest ("git blobs <h1> (17 repositories), …
+      // <h4> (first push)") names no subject: the run's own label still governs
+      // when it reads the value as a repository object (tl-candidates-v79).
+      if (annotated && labelled.kind === DIGEST_KINDS.FILE && !namesFileSubject(labelled.label)) {
+        const lineReading = classifyHexDigest(line, n.normalizedValue, digestCtx);
+        if (lineReading.kind === DIGEST_KINDS.OBJECT_ID) labelled = lineReading;
+      }
       // A bare occurrence of a value the document names elsewhere as a commit
       // / revision / OCI object is that object (tl-candidates-v71).
       const digest = coreferencedObjectDigest(labelled, n.normalizedValue, objectIdentifiers, extra.tableRow?.description || null) || labelled;
