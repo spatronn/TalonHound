@@ -16,6 +16,9 @@
  * F. 36162: a cmd caret-escaped curl URL ("h^tt^p^s:/^/bq^dr^zbyq[.]cn/
  *    Set^up^64[.]e^x^e") was read as the host "zbyq.cn" and the real URL lost
  *    (tl-defang-v10).
+ * G. 36184: an "API key | <64 hex>" row in an explicit IOC table was correctly
+ *    kept out of the hashes, but the completeness check counted it as a dropped
+ *    row (explicit_table_rows_dropped, a finalize-blocking critical).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -108,6 +111,19 @@ test('D. git blob rows and runs name repository objects', () => {
   assert.equal(isMember(r, SAMPLE), true);
 });
 
+test('D. a git blob run in an explicit IOC table keeps its run label past neutral notes', () => {
+  const run = 'tools/README.txt git blobs 0dafca7ba5c0e28885bccb2b8a42762acd425200 (17 repositories), b0110ef132f0e18b53562740cdb7e46e3afa9e7a and 341109cc0872e03c43cd2635a648bbf5f5e23ef7 (first push)';
+  // The clean SHA-1 row makes "Value" an indicator column: the table is explicit.
+  const r = extractHtml(`<h2>Indicators of Compromise</h2>
+<table><tr><th>Artifact</th><th>Value</th></tr>
+<tr><td>Other files</td><td>${run}</td></tr>
+<tr><td>Loader SHA-1</td><td>9c4e1f7a2b8d3e6f0a1c5b7d9e2f4a6c8b0d1e3f</td></tr></table>`);
+  for (const v of ['0dafca7ba5c0e28885bccb2b8a42762acd425200', 'b0110ef132f0e18b53562740cdb7e46e3afa9e7a', '341109cc0872e03c43cd2635a648bbf5f5e23ef7']) {
+    assert.equal(isMember(r, v), false, v);
+  }
+  assert.equal(isMember(r, '9c4e1f7a2b8d3e6f0a1c5b7d9e2f4a6c8b0d1e3f'), true);
+});
+
 test('E. HASSH / HASSHServer are SSH handshake fingerprints', () => {
   const v = 'eeca2460550b9ded084ecf2f70a75356';
   assert.equal(classifyHexDigest(`${v} | HASSH | OpenSSH 10 hash`, v, { rowDescription: 'HASSH | OpenSSH 10 hash, this is common' }).kind, DIGEST_KINDS.CERTIFICATE);
@@ -131,4 +147,34 @@ test('F. a cmd caret-escaped URL is read without its carets', () => {
   const r = extractHtml(`<h2>Dropper command line</h2><pre>md %public%\\501 &amp; ${cmd.replace(/&/g, '&amp;')}</pre>`);
   assert.ok(byValue(r, 'https://bqdrzbyq.cn/Setup64.exe'), 'caret URL extracted');
   assert.equal(byValue(r, 'zbyq.cn'), null);
+});
+
+test('G. a credential-labelled hex row is a deliberate exclusion, not a dropped row', () => {
+  const key = '22967adc65980e8a5c0916b77f6197a97752189138289654e9c38cccea036c89';
+  const r = extractHtml(`<h2>Indicators of Compromise</h2>
+<table><tr><th>Type</th><th>Value</th><th>Notes</th></tr>
+<tr><td>C2 domain</td><td>rlxms[.]com</td><td>C2 domain returned by the contract</td></tr>
+<tr><td>API key</td><td>${key}</td><td>Sent in the X-API-Key header</td></tr>
+<tr><td>SHA-256</td><td>${SAMPLE}</td><td>Dropper</td></tr></table>`);
+  assert.equal(isMember(r, key), false);
+  assert.equal(isMember(r, SAMPLE), true);
+  assert.equal(isMember(r, 'rlxms.com'), true);
+  const et = r.diagnostics.explicit_tables;
+  assert.equal(et.inconsistent, false);
+  assert.deepEqual(et.missing_identities, []);
+  assert.ok(et.deliberately_excluded.includes(`sha256:${key}`));
+  assert.ok(et.dropped_asserted_identities.some((d) => d.value === key && d.reason === 'credential_labeled_hex'));
+  const codes = (r.diagnostics.quality?.warnings || []).map((w) => w.code);
+  assert.ok(!codes.includes('explicit_table_rows_dropped'));
+  assert.ok(!codes.includes('table_observable_not_extracted'));
+});
+
+test('G. control: a hash row that never materializes still blocks', async () => {
+  const { createExplicitTableAssertionTracker } = await import('./explicitTableCompleteness.js');
+  const t = createExplicitTableAssertionTracker();
+  t.rememberAsserted('sha256', SAMPLE);
+  t.rememberDropped('sha256', SAMPLE, 'rejected');
+  const out = t.finalize([]);
+  assert.equal(out.inconsistent, true);
+  assert.deepEqual(out.missing_identities, [`sha256:${SAMPLE}`]);
 });

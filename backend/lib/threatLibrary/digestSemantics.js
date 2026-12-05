@@ -103,6 +103,11 @@ const REGISTRY_KEY_LABEL_RE = /\b(?:run|runonce|registry|reg|hkcu|hklm|hkey_[a-z
 const FILE_NOUN_RE =
   /(?:^|[^a-z0-9])(?:files?|samples?|binar(?:y|ies)|executables?|payloads?|dlls?|exes?|loaders?|droppers?|implants?|scripts?|archives?|installers?|documents?|attachments?|malware|artifacts?|apks?|elfs?|modules?|components?|variants?|stagers?|backdoors?|trojans?|filename|file\s*name)(?:[^a-z0-9]|$)/i;
 
+/** A label names a file subject ("loader", "payload", "sample") (tl-digest-v11). */
+export function namesFileSubject(label) {
+  return FILE_NOUN_RE.test(String(label || ''));
+}
+
 /** "<digest word> of / for <subject>" in a row description: the digest's own subject. */
 const DIGEST_SUBJECT_RE = /\b(?:hash(?:es)?|digests?|fingerprints?|thumbprints?|sha-?(?:1|256|384|512)|md5)\s+(?:value\s+)?(?:of|for)\s+(?:the\s+|an?\s+)?([^.;|¶]{2,120})/i;
 

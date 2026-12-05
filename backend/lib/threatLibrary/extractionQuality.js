@@ -22,6 +22,7 @@ import { textDescribesValueAsBenign } from './indicatorScope.js';
 import { hasDelegatedDnsSuffix, suffixStrength } from './observableTypeResolver.js';
 import { isDescriptionColumnMention } from './tableSemantics.js';
 import { refangTextForExtraction } from './defang.js';
+import { DELIBERATE_DROP_REASONS } from './explicitTableCompleteness.js';
 import { annotateSectionTree } from './sectionTree/annotate.js';
 
 /**
@@ -880,6 +881,11 @@ export function assessExtractionQuality(input) {
   // compared with the candidate set, so a value dropped before it ever was a
   // candidate (a cell read only as its leading file identity) is visible.
   const candidateValues = new Set(candidates.map((c) => String(c.normalized_value || '').toLowerCase()));
+  // A cell value rejected on purpose (a hex run on an "API key" row is a
+  // secret, not a file hash) was read, not lost (tl-quality-v18).
+  for (const d of diagnostics.explicit_tables?.dropped_asserted_identities || []) {
+    if (DELIBERATE_DROP_REASONS.has(d.reason)) candidateValues.add(String(d.value || '').toLowerCase());
+  }
   const missingByTable = new Map();
   for (const b of blocks) {
     const interp = b?.ioc_table;

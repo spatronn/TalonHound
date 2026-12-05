@@ -1,6 +1,6 @@
 {
   "id": "control-review-queue-36141-shapes",
-  "title": "Control: TON raw wallet, null digest, certificate label with a dashed cluster note, git blob runs, HASSH, caret-escaped URL",
+  "title": "Control: TON raw wallet, null digest, certificate label with a dashed cluster note, git blob runs, HASSH, caret-escaped URL, API-key row",
   "publisher": "synthetic",
   "format": "html",
   "tags": [
@@ -12,6 +12,7 @@
     "git_blob_run",
     "hassh",
     "cmd_caret_url",
+    "credential_labeled_hex",
     "mode_a"
   ],
   "source": {
@@ -21,7 +22,7 @@
   },
   "ground_truth": {
     "provenance": {
-      "method": "constructed from Need Review reports 36142 / 36173 (TON raw wallet '0:<hex>' in an attacker wallet table), 36150 ('GET /payload?md5=000…0' beacon), 36141 ('RDP Certificate SHA-256 (Cluster 2 - WorldStream):'), 36174 ('Loader git blobs (skill forks)' and 'tools/README.txt git blobs <h1> (17 repositories), <h2>, <h3> and <h4>' rows), 36175 (HASSH table row) and 36162 (cmd caret-escaped curl URL), using the publishers' own values; the dropper SHA-256 control is synthetic",
+      "method": "constructed from Need Review reports 36142 / 36173 (TON raw wallet '0:<hex>' in an attacker wallet table), 36150 ('GET /payload?md5=000…0' beacon), 36141 ('RDP Certificate SHA-256 (Cluster 2 - WorldStream):'), 36174 ('Loader git blobs (skill forks)' and 'tools/README.txt git blobs <h1> (17 repositories), <h2>, <h3> and <h4>' rows), 36175 (HASSH table row) 36162 (cmd caret-escaped curl URL) and 36184 ('API key | <64 hex>' row of an X-API-Key token), using the publishers' own values; the dropper SHA-256 control is synthetic",
       "verified_by": "construction + manual comparison with each publisher article",
       "verified_at": "2026-12-06",
       "notes": "Only the dropper SHA-256 is a file sample. The caret-escaped URL sits in a body command line (Context Only until an analyst promotes it); the publisher's IOC is the URL without carets."
@@ -43,7 +44,8 @@
       { "type": "sha1", "value": "b0110ef132f0e18b53562740cdb7e46e3afa9e7a" },
       { "type": "sha1", "value": "d296a628d683c93ddfc1b5cfab2c373de3977b69" },
       { "type": "sha1", "value": "341109cc0872e03c43cd2635a648bbf5f5e23ef7" },
-      { "type": "md5", "value": "eeca2460550b9ded084ecf2f70a75356" }
+      { "type": "md5", "value": "eeca2460550b9ded084ecf2f70a75356" },
+      { "type": "sha256", "value": "22967adc65980e8a5c0916b77f6197a97752189138289654e9c38cccea036c89" }
     ],
     "sections": []
   }
