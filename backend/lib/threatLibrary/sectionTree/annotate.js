@@ -74,17 +74,6 @@ function documentUsesInferredLevels(doc) {
 const AUTHOR_FOOTER_BOUNDARY_RE =
   /^(?:-{2,}|—{2,}|–{2,}|_{3,}|\*{3,}|keywords?\s*:?|\d+\s+comments?(?:\s*\(s\))?)\s*$/i;
 
-function syntheticSectionCandidate(t) {
-  if (classifyHeadingText(t, { isHeading: false })) return true;
-  if (classifySectionRole(t)) return true;
-  if (classifyIndicatorHeading(t)) return true;
-  if (GROUP_LABEL_RE.test(t)) return true;
-  if (observableAnnexHeading(t)) return true;
-  // "SHA-256:", "C2 servers:" — a short label even when the vocabulary misses it.
-  if (/[:：]$/.test(t) && t.length <= 80) return true;
-  return false;
-}
-
 function looksHeadingLike(b) {
   if (!b) return false;
   if (b.type === 'heading') return true;
@@ -631,15 +620,6 @@ export function annotateSectionTree(doc, opts = {}) {
     const t = textOf(b);
     const isRealHeading = b.type === 'heading';
     if (!(looksHeadingLike(b) && t)) {
-      annotateContentFields(b, stack);
-      continue;
-    }
-    // A short paragraph is heading-like only so a publisher's bold section
-    // label still opens scope. A field label ("Source", "Tags", "Field 3")
-    // is not one. Classifying it as a heading runs document scans per label;
-    // a live-event page of 25,000 labels spent ~21s there and, before the
-    // sibling-stack fix, retained a quadratic section_path.
-    if (!isRealHeading && !syntheticSectionCandidate(t)) {
       annotateContentFields(b, stack);
       continue;
     }
