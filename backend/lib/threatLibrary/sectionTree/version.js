@@ -84,8 +84,11 @@
  * › "Appendix D — References") ends that authority for its own subtree,
  * including the labels inside it ("Public corroboration:"); an enumerated
  * appendix title is classified by its title (tl-zones-v20).
+ * v23: a synthetic label does not nest under the previous synthetic label.
+ * Short unzoned paragraphs stay siblings, so a long run of field labels
+ * cannot make section_path arrays grow with document length.
  */
-export const SECTION_TREE_VERSION = 'tl-section-tree-v22';
+export const SECTION_TREE_VERSION = 'tl-section-tree-v23';
 
 /**
  * Authoritative scope-engine stamp when section-tree owns membership zones.

@@ -35,7 +35,7 @@ const H32_LABEL = '20245aad98d27b1b1a2f0f103e1d7ee0';
 
 test('review queue 35904 contracts', () => {
   assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v79');
-  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v22');
+  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
   assert.equal(THREAT_LIBRARY_DOCUMENT_ZONES_VERSION, 'tl-zones-v20');
   assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v26');
 });

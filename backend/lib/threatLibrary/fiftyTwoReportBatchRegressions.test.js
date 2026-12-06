@@ -54,7 +54,7 @@ const BODY = '<h2>Analysis</h2><p>The operators ran a multi-stage intrusion agai
 
 test('versions: tl-candidates-v55, tl-section-tree-v15, tl-table-v18, tl-type-resolver-v23', () => {
   assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v79');
-  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v22');
+  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
   assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v26');
   assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v32');
 });

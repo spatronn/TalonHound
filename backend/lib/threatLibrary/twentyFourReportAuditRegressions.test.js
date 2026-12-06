@@ -81,7 +81,7 @@ test('versions: tl-candidates-v40, tl-table-v12, tl-type-resolver-v17, tl-sectio
   assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v79');
   assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v26');
   assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v32');
-  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v22');
+  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
   assert.equal(EXTRACTION_QUALITY_VERSION, 'tl-quality-v18');
   assert.equal(IOC_SOURCE_SCOPE_VERSION, 'tl-ioc-source-scope-v9');
 });

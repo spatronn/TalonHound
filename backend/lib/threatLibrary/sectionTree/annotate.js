@@ -903,6 +903,23 @@ export function annotateSectionTree(doc, opts = {}) {
     if (node.blocksAuthority) {
       pushTrace({ block_id: b.id, decision: 'end_authority_for_non_group_section', opened_by: nearestAuthoritative(stack)?.id || null, synthetic: node.synthetic });
     }
+    // A paragraph that merely looks like a label has no DOM level.
+    // headingLevel() would nest it under the previous label (parent level + 1).
+    // On a page of thousands of short labels, section_path is then copied onto
+    // every later block and the tree retains O(n²) path arrays (GreyNoise
+    // live-event pages: 24,311 blocks → ~0.5 GiB, 83,839 blocks → ~1.4 GiB,
+    // text under 4 MB). A label that is not an appendix subgroup replaces the
+    // previous synthetic label. A subgroup stays under its real ancestor and
+    // replaces sibling labels rather than nesting inside them.
+    if (!isRealHeading) {
+      if (treatAsSubgroup && parentAuth && stack.includes(parentAuth)) {
+        while (stack.length && stack[stack.length - 1] !== parentAuth) stack.pop();
+      } else if (!treatAsSubgroup) {
+        while (stack.length && stack[stack.length - 1].synthetic) stack.pop();
+      }
+      const parentLevel = stack.length ? stack[stack.length - 1].level : null;
+      node.level = Number.isInteger(parentLevel) ? parentLevel + 1 : 2;
+    }
     // A deeper indicator-class subgroup of the appendix root marks the root as
     // grouped by indicator class (see classSibling).
     const groupRoot = appendixRoot(stack);

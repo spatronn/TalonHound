@@ -11,7 +11,7 @@
 import { createServiceLogger } from '../appLogger.js';
 import { getThreatLibraryJobOptions } from './queueConfig.js';
 import { getAiSettings, updateJob, updateReportStatus } from './store.js';
-import { ALL_THREAT_LIBRARY_JOB_MODES, THREAT_LIBRARY_JOB_MODES } from './jobModes.js';
+import { ALL_THREAT_LIBRARY_JOB_MODES, THREAT_LIBRARY_JOB_MODES, isIocSourceJobMode } from './jobModes.js';
 import { JOB_OWNER_STALE_MS } from './jobOwnership.js';
 
 const log = createServiceLogger('threat-library-scheduler');
@@ -21,6 +21,14 @@ export const MAX_CONCURRENT_REPORT_ANALYSES_MAX = 4;
 /** Preserves the historical worker concurrency default (env default was 2). */
 export const MAX_CONCURRENT_REPORT_ANALYSES_DEFAULT = 2;
 export const ANALYSIS_SLOT_LOCK_KEY = 'threat-library.analysis_slots';
+/**
+ * A running job whose owner process died (stale heartbeat) is re-queued at
+ * most this many times. The next death fails the job. A heap abort is not a
+ * JavaScript exception: without this bound the safety net re-queues the same
+ * document and the worker crash-loops. One restart (deploy, transient kill)
+ * still resumes.
+ */
+export const MAX_OWNER_DEATH_REQUEUES = 1;
 
 // Every URL/PDF pipeline mode (jobModes.js) shares the slot budget, crash
 // recovery and unclaimed-cancel handling — including the AI-free refresh.
@@ -391,7 +399,7 @@ export async function queueThreatLibraryAnalysis(pool, queue, input) {
 export async function recoverInterruptedAnalysisJobs(pool, opts = {}) {
   const staleMs = Number(opts.staleMs) > 0 ? Number(opts.staleMs) : JOB_OWNER_STALE_MS;
   const { rows } = await pool.query(
-    `SELECT j.id, j.report_id, j.status, j.bullmq_job_id, j.job_type, j.owner_token,
+    `SELECT j.id, j.report_id, j.status, j.bullmq_job_id, j.job_type, j.owner_token, j.progress,
             (j.owner_token IS NOT NULL
               AND COALESCE(j.heartbeat_at, j.started_at, j.created_at) < NOW() - ($3::int * INTERVAL '1 millisecond')) AS owner_stale
      FROM threat_library_jobs j
@@ -415,6 +423,40 @@ export async function recoverInterruptedAnalysisJobs(pool, opts = {}) {
     if (!owned && state && LIVE_BULLMQ_STATES.has(state)) continue;
 
     if (row.status === 'running') {
+      const priorInterruptions = Number(row.progress?.worker_interruptions) || 0;
+      const interruptions = owned ? priorInterruptions + 1 : priorInterruptions;
+      if (owned && interruptions > MAX_OWNER_DEATH_REQUEUES) {
+        const reason = 'Worker process died while this job was running, and the interruption limit was reached. The job was not queued again.';
+        await pool.query(
+          `UPDATE threat_library_jobs
+           SET status = 'failed',
+               stage = 'failed',
+               bullmq_job_id = NULL,
+               owner_token = NULL,
+               heartbeat_at = NULL,
+               finished_at = NOW(),
+               error_message = $2,
+               progress = jsonb_set(COALESCE(progress, '{}'::jsonb), '{worker_interruptions}', to_jsonb($3::int), true)
+           WHERE id = $1 AND status = 'running'`,
+          [row.id, reason, interruptions]
+        );
+        if (!isIocSourceJobMode(row.job_type)) {
+          await updateReportStatus(pool, row.report_id, {
+            analysis_status: 'failed',
+            import_status: 'failed',
+            failure_stage: 'candidates',
+            failure_code: 'worker_interrupted',
+            failure_reason: reason
+          });
+        }
+        recovered.push({ jobId: row.id, reportId: row.report_id, reason: 'worker_interruptions_exhausted' });
+        log.info('stale analysis failed after repeated worker death', {
+          jobId: row.id,
+          reportId: row.report_id,
+          interruptions
+        });
+        continue;
+      }
       const res = await pool.query(
         `UPDATE threat_library_jobs
          SET status = 'queued',
@@ -422,11 +464,12 @@ export async function recoverInterruptedAnalysisJobs(pool, opts = {}) {
              stage = 'queued',
              owner_token = NULL,
              heartbeat_at = NULL,
-             error_message = 'recovered after interrupted analysis'
+             error_message = 'recovered after interrupted analysis',
+             progress = jsonb_set(COALESCE(progress, '{}'::jsonb), '{worker_interruptions}', to_jsonb($3::int), true)
          WHERE id = $1 AND status = 'running'
            AND (owner_token IS NULL
              OR COALESCE(heartbeat_at, started_at, created_at) < NOW() - ($2::int * INTERVAL '1 millisecond'))`,
-        [row.id, staleMs]
+        [row.id, staleMs, interruptions]
       );
       if (!res.rowCount) continue;
       await updateReportStatus(pool, row.report_id, {
