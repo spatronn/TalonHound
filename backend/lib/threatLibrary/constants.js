@@ -75,8 +75,17 @@ export const CONFIDENCE_POLICY = Object.freeze({
   AUTO_APPROVE_SUGGEST: 0.9
 });
 
+/**
+ * Default cap for a Threat Library URL body. GreyNoise live-event pages
+ * (PHP2SHELL ~13.2 MiB, N-able N-central ~13.9 MiB) were rejected as
+ * response_too_large under the previous 8 MiB cap before extraction.
+ * 20 MiB stays bounded and under the 25 MiB PDF cap. Override with
+ * THREAT_LIBRARY_URL_MAX_BYTES.
+ */
+export const URL_FETCH_DEFAULT_MAX_BYTES = 20_971_520;
+
 export const URL_FETCH_MAX_BYTES = Math.max(
-  Number(process.env.THREAT_LIBRARY_URL_MAX_BYTES || 8_388_608),
+  Number(process.env.THREAT_LIBRARY_URL_MAX_BYTES || URL_FETCH_DEFAULT_MAX_BYTES),
   1024
 );
 
