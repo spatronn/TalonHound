@@ -30,7 +30,7 @@ import { classifyHexDigest, DIGEST_KINDS, isRawWorkchainAddress, wellKnownDigest
 import { refangObservable, refangTextForExtraction, unescapeCmdCaretUrls } from './defang.js';
 
 test('review queue 36141 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v79');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v80');
 });
 
 const URL = 'https://publisher.example/research';
