@@ -74,6 +74,17 @@ function documentUsesInferredLevels(doc) {
 const AUTHOR_FOOTER_BOUNDARY_RE =
   /^(?:-{2,}|—{2,}|–{2,}|_{3,}|\*{3,}|keywords?\s*:?|\d+\s+comments?(?:\s*\(s\))?)\s*$/i;
 
+function syntheticSectionCandidate(t) {
+  if (classifyHeadingText(t, { isHeading: false })) return true;
+  if (classifySectionRole(t)) return true;
+  if (classifyIndicatorHeading(t)) return true;
+  if (GROUP_LABEL_RE.test(t)) return true;
+  if (observableAnnexHeading(t)) return true;
+  // "SHA-256:", "C2 servers:" — a short label even when the vocabulary misses it.
+  if (/[:：]$/.test(t) && t.length <= 80) return true;
+  return false;
+}
+
 function looksHeadingLike(b) {
   if (!b) return false;
   if (b.type === 'heading') return true;
@@ -623,6 +634,15 @@ export function annotateSectionTree(doc, opts = {}) {
       annotateContentFields(b, stack);
       continue;
     }
+    // A short paragraph is heading-like only so a publisher's bold section
+    // label still opens scope. A field label ("Source", "Tags", "Field 3")
+    // is not one. Classifying it as a heading runs document scans per label;
+    // a live-event page of 25,000 labels spent ~21s there and, before the
+    // sibling-stack fix, retained a quadratic section_path.
+    if (!isRealHeading && !syntheticSectionCandidate(t)) {
+      annotateContentFields(b, stack);
+      continue;
+    }
 
     // A signature rule or author-footer label closes an open indicator
     // appendix. The byline after "--" / "Keywords:" / "2 comment(s)" is not
@@ -902,6 +922,23 @@ export function annotateSectionTree(doc, opts = {}) {
     };
     if (node.blocksAuthority) {
       pushTrace({ block_id: b.id, decision: 'end_authority_for_non_group_section', opened_by: nearestAuthoritative(stack)?.id || null, synthetic: node.synthetic });
+    }
+    // A paragraph that merely looks like a label has no DOM level.
+    // headingLevel() would nest it under the previous label (parent level + 1).
+    // On a page of thousands of short labels, section_path is then copied onto
+    // every later block and the tree retains O(n²) path arrays (GreyNoise
+    // live-event pages: 24,311 blocks → ~0.5 GiB, 83,839 blocks → ~1.4 GiB,
+    // text under 4 MB). A label that is not an appendix subgroup replaces the
+    // previous synthetic label. A subgroup stays under its real ancestor and
+    // replaces sibling labels rather than nesting inside them.
+    if (!isRealHeading) {
+      if (treatAsSubgroup && parentAuth && stack.includes(parentAuth)) {
+        while (stack.length && stack[stack.length - 1] !== parentAuth) stack.pop();
+      } else if (!treatAsSubgroup) {
+        while (stack.length && stack[stack.length - 1].synthetic) stack.pop();
+      }
+      const parentLevel = stack.length ? stack[stack.length - 1].level : null;
+      node.level = Number.isInteger(parentLevel) ? parentLevel + 1 : 2;
     }
     // A deeper indicator-class subgroup of the appendix root marks the root as
     // grouped by indicator class (see classSibling).

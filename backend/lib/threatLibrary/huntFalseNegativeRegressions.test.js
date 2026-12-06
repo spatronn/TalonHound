@@ -67,7 +67,7 @@ const isMember = (x, value) => {
 test('contract versions', () => {
   assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v79');
   assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v26');
-  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v22');
+  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
 });
 
 // --- FN-1: wildcard apex ------------------------------------------------------

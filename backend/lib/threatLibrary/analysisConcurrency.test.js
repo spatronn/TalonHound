@@ -16,7 +16,8 @@ import {
   parseMaxConcurrentReportAnalyses,
   recoverInterruptedAnalysisJobs,
   resolveMaxConcurrentReportAnalyses,
-  resolveThreatLibraryWorkerConcurrency
+  resolveThreatLibraryWorkerConcurrency,
+  MAX_OWNER_DEATH_REQUEUES
 } from './analysisConcurrency.js';
 
 test('setting: integer 1–4 only; default preserves historical worker concurrency of 2', () => {
@@ -65,6 +66,8 @@ function createSchedulerWorld({ limit = 2, jobs = [] } = {}) {
       job_type: j.job_type || 'analyze',
       status: j.status || 'queued',
       bullmq_job_id: j.bullmq_job_id ?? null,
+      owner_token: j.owner_token ?? null,
+      owner_stale: j.owner_stale === true,
       progress: j.progress || {},
       created_at: j.created_at || new Date(Date.UTC(2026, 8, 1, 10, 0, i)),
       source_url: j.source_url || null,
@@ -148,6 +151,10 @@ function createSchedulerWorld({ limit = 2, jobs = [] } = {}) {
       if (job) {
         job.status = 'queued';
         job.bullmq_job_id = null;
+        job.owner_token = null;
+        if (/worker_interruptions/.test(s)) {
+          job.progress = { ...(job.progress || {}), worker_interruptions: params[2] };
+        }
       }
       return { rows: job ? [job] : [], rowCount: job ? 1 : 0 };
     }
@@ -164,8 +171,26 @@ function createSchedulerWorld({ limit = 2, jobs = [] } = {}) {
     }
     if (/SELECT j\.id, j\.report_id, j\.status, j\.bullmq_job_id/.test(s)) {
       return {
-        rows: state.jobs.filter((j) => ['queued', 'running'].includes(j.status) && j.bullmq_job_id)
+        rows: state.jobs
+          .filter((j) => ['queued', 'running'].includes(j.status) && j.bullmq_job_id)
+          .map((j) => ({
+            ...j,
+            owner_stale: j.owner_stale === true,
+            progress: j.progress || {}
+          }))
       };
+    }
+    if (/SET status = 'failed'[\s\S]*worker_interruptions/.test(s)) {
+      const job = state.jobs.find((j) => j.id === params[0] && j.status === 'running');
+      if (job) {
+        job.status = 'failed';
+        job.stage = 'failed';
+        job.bullmq_job_id = null;
+        job.owner_token = null;
+        job.error_message = params[1];
+        job.progress = { ...(job.progress || {}), worker_interruptions: params[2] };
+      }
+      return { rows: job ? [job] : [], rowCount: job ? 1 : 0 };
     }
     if (/SET status = 'cancelled'/.test(s)) {
       const changed = [];
@@ -430,6 +455,58 @@ test('recover leaves a still-live BullMQ job occupying its slot (no duplicate an
   assert.deepEqual(recovered, []);
   const result = await world.dispatch();
   assert.deepEqual(result.claimed, []);
+});
+
+test('a second owner death fails the job instead of re-queueing it', async () => {
+  assert.equal(MAX_OWNER_DEATH_REQUEUES, 1);
+  const world = createSchedulerWorld({
+    limit: 2,
+    jobs: [{
+      id: 7,
+      report_id: 70,
+      status: 'running',
+      bullmq_job_id: 'dead-7',
+      job_type: 'retry',
+      owner_token: '11111111-1111-4111-8111-111111111111',
+      owner_stale: true,
+      progress: { worker_interruptions: MAX_OWNER_DEATH_REQUEUES }
+    }]
+  });
+  const recovered = await recoverInterruptedAnalysisJobs(world.pool, {
+    getJobState: async () => null
+  });
+  assert.equal(recovered.length, 1);
+  assert.equal(recovered[0].reason, 'worker_interruptions_exhausted');
+  const job = world.state.jobs.find((j) => j.id === 7);
+  assert.equal(job.status, 'failed');
+  assert.equal(job.bullmq_job_id, null);
+  assert.equal(job.progress.worker_interruptions, MAX_OWNER_DEATH_REQUEUES + 1);
+  assert.equal(world.state.reports.get(70).analysis_status, 'failed');
+  const again = await world.dispatch();
+  assert.deepEqual(again.claimed, []);
+});
+
+test('the first owner death still re-queues the job', async () => {
+  const world = createSchedulerWorld({
+    limit: 1,
+    jobs: [{
+      id: 8,
+      report_id: 80,
+      status: 'running',
+      bullmq_job_id: 'dead-8',
+      job_type: 'analyze',
+      owner_token: '22222222-2222-4222-8222-222222222222',
+      owner_stale: true,
+      progress: {}
+    }]
+  });
+  const recovered = await recoverInterruptedAnalysisJobs(world.pool, {
+    getJobState: async () => null
+  });
+  assert.equal(recovered[0].reason, 'owner_heartbeat_stale');
+  const job = world.state.jobs.find((j) => j.id === 8);
+  assert.equal(job.status, 'queued');
+  assert.equal(job.progress.worker_interruptions, 1);
 });
 
 test('cancel unclaimed jobs does not touch a claimed job', async () => {
