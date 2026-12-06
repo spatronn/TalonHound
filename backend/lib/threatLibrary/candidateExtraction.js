@@ -417,8 +417,11 @@ export {
  * ("Loader git blobs") names blob ids even after a file noun; HASSH /
  * HASSHServer are SSH handshake fingerprints; a cmd.exe caret-escaped URL
  * ("h^tt^p^s:/^/host/Set^up.e^x^e") is read without its carets.
+ * v80: an explicit IOC-table row that arrives after a candidate already holds
+ * the table-row cap displaces a non-explicit row, so the asserted identity
+ * stays visible to the completeness check.
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v79';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v80';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';

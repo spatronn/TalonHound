@@ -32,6 +32,27 @@ export function createCandidateAccumulator(ctx) {
   const malwareConfigLeadIns = ctx.malwareConfigLeadIns instanceof Map ? ctx.malwareConfigLeadIns : new Map();
   /** @type {Map<string, object>} */
   const byKey = new Map();
+
+  /**
+   * Keep table provenance inside the per-candidate cap. A later explicit IOC
+   * row displaces a non-explicit row: timeline grids otherwise fill the cap
+   * and the completeness check reports an asserted identity as never
+   * materialized (tl-candidates-v80).
+   * @param {object} entry
+   * @param {object} tableRow
+   */
+  function pushTableRow(entry, tableRow) {
+    if (!entry || !tableRow) return;
+    const rows = entry.table_rows;
+    if (!Array.isArray(rows)) return;
+    if (rows.length < MAX_TABLE_ROWS_PER_CANDIDATE) {
+      rows.push(tableRow);
+      return;
+    }
+    if (tableRow.explicit !== true) return;
+    const displace = rows.findIndex((row) => row?.explicit !== true);
+    if (displace >= 0) rows[displace] = tableRow;
+  }
   const urlPathBasenames = new Set();
   const knownUrlHosts = new Set();
   /** host → Set<url candidate key> (parser-derived metadata index, not occurrences) */
@@ -216,9 +237,7 @@ export function createCandidateAccumulator(ctx) {
       byKey.set(key, entry);
     }
     pushOccurrence(entry, block, { ...extra, typingReason: typingMeta.typing_reason || null });
-    if (extra.tableRow && entry.table_rows.length < MAX_TABLE_ROWS_PER_CANDIDATE) {
-      entry.table_rows.push(extra.tableRow);
-    }
+    pushTableRow(entry, extra.tableRow);
     anchorEntry(entry, block, extra);
     return entry;
   }
@@ -296,9 +315,7 @@ export function createCandidateAccumulator(ctx) {
       const entry = matches[0];
       const extra = { ...d.linkExtra, originalValue: d.spelling, truncatedDigest: true };
       pushOccurrence(entry, d.block, extra);
-      if (extra.tableRow && entry.table_rows.length < MAX_TABLE_ROWS_PER_CANDIDATE) {
-        entry.table_rows.push({ ...extra.tableRow, raw_value: d.spelling, truncated_digest: true });
-      }
+      pushTableRow(entry, extra.tableRow ? { ...extra.tableRow, raw_value: d.spelling, truncated_digest: true } : null);
       const original = entry.original_value;
       anchorEntry(entry, d.block, extra);
       // The anchor takes the publisher's spelling of a value; this one is a
@@ -727,9 +744,7 @@ export function createCandidateAccumulator(ctx) {
         );
         if (!dup) target.occurrences.push(occ);
       }
-      for (const row of alias.table_rows || []) {
-        if (target.table_rows.length < MAX_TABLE_ROWS_PER_CANDIDATE) target.table_rows.push(row);
-      }
+      for (const row of alias.table_rows || []) pushTableRow(target, row);
       if (STRONG_IOC_ZONES.has(alias.zone) && !STRONG_IOC_ZONES.has(target.zone)) {
         target.evidence_text = alias.evidence_text;
         target.block_id = alias.block_id;
@@ -786,9 +801,7 @@ export function createCandidateAccumulator(ctx) {
           );
           if (!dup) target.occurrences.push({ ...occ, case_variant_spelling: alias.original_value || alias.normalized_value });
         }
-        for (const row of alias.table_rows || []) {
-          if (target.table_rows.length < MAX_TABLE_ROWS_PER_CANDIDATE) target.table_rows.push(row);
-        }
+        for (const row of alias.table_rows || []) pushTableRow(target, row);
         target.parsed.case_variant_aliases = [...new Set([...(target.parsed.case_variant_aliases || []), alias.normalized_value, alias.original_value].filter(Boolean))].slice(0, 8);
         for (const keys of urlHostIndex.values()) {
           if (keys.delete(key)) keys.add(candidateKey('url', target.normalized_value));

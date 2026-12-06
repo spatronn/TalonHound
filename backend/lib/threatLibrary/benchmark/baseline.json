@@ -1,6 +1,6 @@
 {
   "versions": {
-    "candidates": "tl-candidates-v79",
+    "candidates": "tl-candidates-v80",
     "zones": "tl-zones-v20",
     "tables": "tl-table-v26",
     "type_resolver": "tl-type-resolver-v32",
