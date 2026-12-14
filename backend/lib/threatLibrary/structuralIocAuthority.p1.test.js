@@ -32,10 +32,10 @@ import {
 } from './pdfLayout.js';
 
 assert.equal(THREAT_LIBRARY_DOCUMENT_ZONES_VERSION, 'tl-zones-v20');
-assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v80');
-assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v16');
-assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v16');
-assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v26');
+assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v81');
+assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v17');
+assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v17');
+assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v27');
 assert.equal(PDF_LAYOUT_VERSION, 'threat_library_pdf_v9');
 
 const member = (c) => isReportIndicatorMember({ ...c, evidence: buildCandidateEvidenceRecord(c) });

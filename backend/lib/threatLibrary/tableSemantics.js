@@ -18,6 +18,7 @@
  */
 
 import { isIPv6 } from 'node:net';
+import { createHash } from 'node:crypto';
 import { normalizeCandidateValue } from './candidateValue.js';
 import { refangObservable } from './defang.js';
 import { resolveDottedTokenType } from './candidateTyping.js';
@@ -134,7 +135,7 @@ function embeddedAbsoluteUrl(token) {
  * overlapping" the confirmed lure domains) maps the actor's lure domains to
  * the victims they impersonate; it is no breached-organization listing.
  */
-export const TABLE_SEMANTICS_VERSION = 'tl-table-v26';
+export const TABLE_SEMANTICS_VERSION = 'tl-table-v27';
 
 /** "0x" + exactly an MD5 run, as one whole token (v19). 40 / 64 hex are EVM values. */
 export const HEX_LITERAL_DIGEST_RE = /^0x([0-9a-f]{32})$/i;
@@ -279,9 +280,12 @@ function splitGluedCellValues(source, declared) {
   return changed ? out : null;
 }
 
-/** A digest labeled by its algorithm inside a description cell ("SHA-256: <hex>", v15). */
+/**
+ * A digest labeled by its algorithm inside a description cell ("SHA-256: <hex>",
+ * v15; "x.exe (SHA-1 <hex>)" with the hex right after the label, v27).
+ */
 const DESCRIPTION_LABELED_HASH_RE =
-  /\b(SHA-?256|SHA-?1|MD5)\s*[:=]\s*([0-9a-fA-F]{64}|[0-9a-fA-F]{40}|[0-9a-fA-F]{32})\b/g;
+  /\b(SHA-?256|SHA-?1|MD5)(?:\s*[:=]\s*|\s+)([0-9a-fA-F]{64}|[0-9a-fA-F]{40}|[0-9a-fA-F]{32})\b/g;
 
 export const COLUMN_INTENTS = Object.freeze({
   TYPE: 'type',
@@ -807,6 +811,65 @@ export function findTruncatedDigests(text) {
   return out;
 }
 
+const WRAPPED_DIGEST_LENGTH = Object.freeze({ md5: 32, sha1: 40, sha256: 64 });
+const SPACED_HEX_RE = /^[0-9a-f]{4,}(?: [0-9a-f]{4,}){1,7}$/i;
+const SPACED_ONION_RE = /^([a-z2-7]{4,}(?: [a-z2-7]{4,}){1,7})(\[\.\]|\(\.\)|\.)onion$/i;
+const BASE32_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567';
+
+/**
+ * A v3 onion service label carries its own checksum
+ * (SHA3-256(".onion checksum" || pubkey || 0x03)[0..2]) and version byte 3.
+ * @param {string} label 56 lower-case base32 characters
+ */
+export function isValidV3OnionLabel(label) {
+  const l = String(label || '').toLowerCase();
+  if (!/^[a-z2-7]{56}$/.test(l)) return false;
+  let bits = 0;
+  let acc = 0;
+  const bytes = [];
+  for (const ch of l) {
+    acc = (acc << 5) | BASE32_ALPHABET.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((acc >> bits) & 0xff);
+    }
+  }
+  if (bytes.length !== 35 || bytes[34] !== 3) return false;
+  const buf = Buffer.from(bytes);
+  const sum = createHash('sha3-256')
+    .update(Buffer.concat([Buffer.from('.onion checksum'), buf.subarray(0, 32), Buffer.from([3])]))
+    .digest();
+  return sum[0] === buf[32] && sum[1] === buf[33];
+}
+
+/**
+ * One indicator the publisher's layout broke with spaces inside one cell
+ * (tl-table-v27): a digest whose row declares its algorithm and whose hex runs
+ * join to exactly that length, or a v3 onion host whose label runs join to a
+ * checksum-valid 56-character label. A run that is already a full digest means
+ * the cell lists several values — never joined.
+ * @param {string} text normalized cell text
+ * @param {{ type: string }|null} declared row / column type
+ * @returns {string|null}
+ */
+export function joinWrappedCellValue(text, declared = null) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const want = declared ? WRAPPED_DIGEST_LENGTH[declared.type] : undefined;
+  if (want && SPACED_HEX_RE.test(t)) {
+    const parts = t.split(' ');
+    if (parts.some((p) => p.length === 32 || p.length === 40 || p.length === 64)) return null;
+    const joined = parts.join('');
+    return joined.length === want ? joined : null;
+  }
+  const onion = SPACED_ONION_RE.exec(t);
+  if (onion) {
+    const label = onion[1].replace(/ /g, '').toLowerCase();
+    if (isValidV3OnionLabel(label)) return `${label}${onion[2]}onion`;
+  }
+  return null;
+}
+
 function parseIndicatorCellValues(cellText, declared = null, ctx = {}) {
   const source = normalizeCellText(cellText);
   // Values the publisher's markup glued together (a CMS that dropped the <br>
@@ -822,9 +885,12 @@ function parseIndicatorCellValues(cellText, declared = null, ctx = {}) {
   }
   // A URL the publisher's layout wrapped inside one cell ("http://h:443/" then
   // "payload.exe" on the next line): one value; `raw` keeps the cell as written.
-  const refanged = refangObservable(joinWrappedUrlTail(source) || source);
+  // A digest / onion host the layout broke with spaces reads as the joined
+  // spelling; `raw` still keeps the cell as written.
+  const spacedJoin = joinWrappedCellValue(source, declared);
+  const refanged = refangObservable(joinWrappedUrlTail(source) || spacedJoin || source);
   if (!refanged) return { values: [], rejected: [], reason: 'empty_indicator' };
-  const whole = parseToken(refanged, declared, { ...ctx, sourceToken: source });
+  const whole = parseToken(refanged, declared, { ...ctx, sourceToken: spacedJoin || source });
   // One value only when the parsed identity carries no whitespace: a cell that
   // lists several values ("H1 H2", "<br>"-separated) is split below, never
   // accepted as one spaced "hash".
@@ -836,6 +902,7 @@ function parseIndicatorCellValues(cellText, declared = null, ctx = {}) {
     const mixed = whole.is_ioc === false ? decomposeMixedCell(refanged, whole, declared, ctx) : null;
     if (mixed) return mixed;
     // `raw` is the faithful source spelling (defanged form kept for provenance).
+    if (spacedJoin) return { values: [{ ...whole, raw: spacedJoin, wrapped_cell: source }], rejected: [], reason: null };
     return { values: [{ ...whole, raw: source }], rejected: [], reason: null };
   }
   const values = [];

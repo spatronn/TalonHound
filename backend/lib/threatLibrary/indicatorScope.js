@@ -604,6 +604,26 @@ const ROW_NOT_MALICIOUS_RE = new RegExp([
   /\b(?:abused|misused)\s+legitimate\s+(?:infrastructure|services?|platforms?|providers?)\b/.source,
   /\bnot\s+(?:operator|actor|attacker|campaign)[\s-]specific\b/.source
 ].join('|'), 'i');
+/**
+ * A row note that clears only the HOST of a path-specific URL ("Match the full
+ * path; the GitHub host alone is not malicious"): the stance covers the shared
+ * host, not the payload path the row lists (tl-candidates-v81).
+ */
+const HOST_SCOPED_NOT_MALICIOUS_RE =
+  /\b(?:the\s+)?(?:[\w.-]+\s+){0,3}?(?:host(?:name)?|domain|site|platform|service|repo(?:sitory)?)\s+(?:alone|itself|by\s+itself|on\s+its\s+own)\s+(?:is|are)\s+not\s+(?:itself\s+|inherently\s+|necessarily\s+)?malicious(?![\w-])/gi;
+/** Absolute URL with a non-empty path (not a bare host). */
+const URL_WITH_PATH_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/\s]+\/[^\s]+/i;
+
+/**
+ * Row text the "not malicious" stance check reads for this value: a URL with a
+ * path ignores clauses that clear only its host.
+ * @param {string} full masked row window
+ * @param {string|undefined} value focus value
+ */
+function rowStanceText(full, value) {
+  if (!URL_WITH_PATH_RE.test(String(value || ''))) return full;
+  return full.replace(HOST_SCOPED_NOT_MALICIOUS_RE, ' ');
+}
 const CONTRASTIVE_STANCE_RE =
   /\b(?:alongside|unlike|besides|other\s+than|apart\s+from|in\s+addition\s+to|in\s+contrast|whereas|rather\s+than|instead\s+of|beyond\s+the)\b|\bwhile\s+the\s+(?:[\w-]+\s+){0,10}?(?:are|were|is|was)\b/i;
 
@@ -1695,7 +1715,7 @@ export function classifySourceRelationDetail(surroundingText, opts = {}) {
     // ("Legitimate Windows binary used to sideload the loader. Not malicious.")
     // covers EVERY value of the row — the MD5 / SHA1 / SHA256 of one file —
     // not only the cell next to the statement (tl-candidates-v33).
-    if (structuralRow && form === 'table_row' && ROW_NOT_MALICIOUS_RE.test(full)) {
+    if (structuralRow && form === 'table_row' && ROW_NOT_MALICIOUS_RE.test(rowStanceText(full, opts.value))) {
       return { relation: SOURCE_RELATIONS.REFERENCE, marker: 'benign', authoritative, structural_row: true };
     }
     // A typed table row whose own descriptor cells call the value a provider /

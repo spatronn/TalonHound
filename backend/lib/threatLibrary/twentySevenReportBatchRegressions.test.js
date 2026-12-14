@@ -54,10 +54,10 @@ const member = (out, value) => {
 };
 
 test('versions: tl-candidates-v44, threat_library_html_v9, tl-section-tree-v10, tl-table-v13', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v80');
-  assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v16');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v81');
+  assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v17');
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v26');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v27');
 });
 
 // --- D1. Table nested in a heading ------------------------------------------
