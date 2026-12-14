@@ -23,18 +23,18 @@ import {
   classifySectionRole,
   INDICATOR_HEADING_FORMS,
   zoneForSectionRole,
-  isIndicatorValueLine,
-  isObservableListLine,
-  isAnnotatedIndicatorRowLine,
-  isAnnotatedHashList,
-  isInventoryRowLine,
+  isIndicatorValueLine as isIndicatorValueLineUncached,
+  isObservableListLine as isObservableListLineUncached,
+  isAnnotatedIndicatorRowLine as isAnnotatedIndicatorRowLineUncached,
+  isAnnotatedHashList as isAnnotatedHashListUncached,
+  isInventoryRowLine as isInventoryRowLineUncached,
   OBSERVABLE_IN_TEXT_RE,
   observableAnnexHeading,
   textAssertsAnnexIndicators,
   SECTION_ROLES
 } from '../indicatorScope.js';
-import { collapseLetterSpacing } from '../pdfLayout.js';
-import { refangTextForExtraction } from '../defang.js';
+import { collapseLetterSpacing as collapseLetterSpacingUncached } from '../pdfLayout.js';
+import { refangTextForExtraction as refangTextForExtractionUncached } from '../defang.js';
 import { interpretIocTable } from '../tableSemantics.js';
 import {
   EXTERNAL_IOC_POINTER_RE,
@@ -42,6 +42,39 @@ import {
 } from '../iocSources/externalIocReference.js';
 import { SECTION_TREE_VERSION } from './version.js';
 
+
+/**
+ * Text predicates are pure functions of one string. The look-ahead helpers
+ * below re-test the same following blocks from every preceding block, so a
+ * long run of short labels re-ran refang and the row tests about a dozen times
+ * per block (85k GreyNoise-style labels: ~90 s). Results are memoized per
+ * string for the duration of one annotateSectionTree call only, then dropped.
+ * @type {Map<Function, Map<string, unknown>>|null}
+ */
+let textMemo = null;
+
+function memoizeText(fn) {
+  return (text) => {
+    if (!textMemo || typeof text !== 'string') return fn(text);
+    let cache = textMemo.get(fn);
+    if (!cache) {
+      cache = new Map();
+      textMemo.set(fn, cache);
+    }
+    if (cache.has(text)) return cache.get(text);
+    const value = fn(text);
+    cache.set(text, value);
+    return value;
+  };
+}
+
+const collapseLetterSpacing = memoizeText(collapseLetterSpacingUncached);
+const refangTextForExtraction = memoizeText(refangTextForExtractionUncached);
+const isInventoryRowLine = memoizeText(isInventoryRowLineUncached);
+const isIndicatorValueLine = memoizeText(isIndicatorValueLineUncached);
+const isObservableListLine = memoizeText(isObservableListLineUncached);
+const isAnnotatedIndicatorRowLine = memoizeText(isAnnotatedIndicatorRowLineUncached);
+const isAnnotatedHashList = memoizeText(isAnnotatedHashListUncached);
 
 /** Intent vocabulary for synthetic subgroup labels (not publisher names). */
 const GROUP_LABEL_RE =
@@ -590,6 +623,17 @@ function popAuthoritativeAppendix(stack) {
  * @param {{ inferredLevels?: boolean }} [opts]
  */
 export function annotateSectionTree(doc, opts = {}) {
+  const outer = textMemo;
+  // opts.memoizeText === false runs the uncached predicates (equivalence tests).
+  textMemo = opts.memoizeText === false ? null : outer || new Map();
+  try {
+    return annotateSectionTreeWithMemo(doc, opts);
+  } finally {
+    textMemo = outer;
+  }
+}
+
+function annotateSectionTreeWithMemo(doc, opts) {
   const sourceBlocks = Array.isArray(doc?.blocks) ? doc.blocks : [];
   const chromeIds = detectRepeatedHeaderFooterBlockIds(sourceBlocks);
   const inferredLevels = opts.inferredLevels === true || documentUsesInferredLevels(doc);
