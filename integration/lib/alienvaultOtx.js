@@ -104,9 +104,29 @@ export function classifyOtxIndicatorType(type) {
     : 'unsupported';
 }
 
+/** scheme://[userinfo@]host[:port] — the case-insensitive part of a URL. */
+const URL_AUTHORITY_RE = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([\s\S]*)$/i;
+
+/**
+ * A URL's scheme and host are case-insensitive; its path, query and fragment
+ * are not ("/get/J4I2BWp1pD/netsrv.exe" names a different resource than
+ * "/get/j4i2bwp1pd/netsrv.exe"). Lowercase only the authority so the IOC keeps
+ * the publisher's path and matches the same URL from other feeds.
+ * @param {string} value
+ */
+export function normalizeOtxUrl(value) {
+  const v = String(value || '').trim();
+  const m = URL_AUTHORITY_RE.exec(v);
+  if (m) return `${m[1].toLowerCase()}${m[2].toLowerCase()}${m[3]}`;
+  // Scheme-less "host/path": only the host is case-insensitive.
+  const cut = v.search(/[/?#]/);
+  return cut < 0 ? v.toLowerCase() : `${v.slice(0, cut).toLowerCase()}${v.slice(cut)}`;
+}
+
 /**
  * Normalize a raw OTX indicator into { observable, observableType } or null.
- * Applies platform normalization: lowercase for domain/url/hash, trailing-dot
+ * Applies platform normalization: lowercase for domain/hash and a URL's scheme
+ * and host (path, query and fragment keep their case), trailing-dot
  * strip for domains, IPv4/IPv6/hash validation, and domain->url reclassification
  * when a domain/hostname value actually carries a scheme/path.
  */
@@ -130,7 +150,7 @@ export function normalizeOtxIndicator(rawType, rawValue) {
     return isIPv6(value) ? { observable: value.toLowerCase(), observableType: 'ipv6' } : null;
   }
   if (observableType === 'url') {
-    return { observable: value.toLowerCase(), observableType: 'url' };
+    return { observable: normalizeOtxUrl(value), observableType: 'url' };
   }
   if (observableType === 'domain') {
     const domain = value.replace(/\.+$/, '').toLowerCase();
