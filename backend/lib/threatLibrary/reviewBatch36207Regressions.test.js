@@ -166,7 +166,13 @@ test('D: a "Personal ID" row is an identifier, not an MD5 Indicator (36248)', ()
     + '<tr><td>c60bc376384b0f6ea2d5f3efdc34f0cc88f2d62bb8684d5b5eff73f00559ad3f</td><td>SHA256</td><td>Ultimate sample</td></tr>'
     + '<tr><td>872AA9DB1FC347DAEACABC6F1FF1145B</td><td>Personal ID</td><td>Printed for this sample; expected to differ per victim</td></tr>'
     + '</tbody></table></article></body></html>';
-  const cands = run(html, 'https://izoologic.com/threat-advisory/weekly-threat-intelligence-report-27-november-to-4-december-2026/');
+  const source = 'https://izoologic.com/threat-advisory/weekly-threat-intelligence-report-27-november-to-4-december-2026/';
+  const doc = extractCanonicalDocumentFromHtml(html, { url: source, finalUrl: source, httpStatus: 200 }).document;
+  const out = extractReportCandidates({ source_type: 'url', source_url: source }, doc);
+  // The re-typed row is a typing decision, not a dropped explicit row (critical quality code).
+  assert.equal(out.diagnostics.explicit_tables.inconsistent, false);
+  assert.deepEqual(out.diagnostics.explicit_tables.missing_identities, []);
+  const cands = out.candidates;
   assert.equal(member(find(cands, 'sha256', 'c60bc376384b0f6ea2d5f3efdc34f0cc88f2d62bb8684d5b5eff73f00559ad3f')), true);
   assert.equal(find(cands, 'md5', '872aa9db1fc347daeacabc6f1ff1145b'), undefined);
   const id = find(cands, 'technical_artifact', '872aa9db1fc347daeacabc6f1ff1145b');

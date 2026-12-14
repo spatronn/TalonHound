@@ -8,6 +8,9 @@ import { RESOLVED_TYPES } from './observableTypeResolver.js';
 import { buildRowObservation } from './sourceObservation.js';
 import { descriptionClauseAssertsRole, tableColumnLabels, versionColumnTokens, OCCURRENCE_FORMS, HISTORICAL_RESOLUTION_ROW_RE, candidateKey, relatedValuesFromDescription } from './candidateHelpers.js';
 
+/** Typing reasons that re-type an asserted table value on the publisher's own label. */
+const TYPE_LABEL_RECLASSIFICATIONS = new Set(['identifier_type_label', 'mutex_type_label']);
+
 /** Plain words (no dots, digits or slashes) around a value make the cell a sentence. */
 const SENTENCE_CELL_MIN_PLAIN_WORDS = 4;
 const PLAIN_WORD_RE = /^[A-Za-z][a-z'-]*[,:;]?$/;
@@ -246,7 +249,11 @@ export function readTypedTables(blocks, acc, ctx) {
           // The publisher's "tcp://host:port" spelling stays on the host identity.
           networkEndpoints.push([v.candidate_type, v.normalized_value, String(v.raw).slice(0, 200)]);
         }
-        if (assertedIoc && entry?.digest_kind && entry.candidate_type !== v.candidate_type) {
+        // A row value the publisher's own type label re-typed on purpose (a hex
+        // "Personal ID" / "Mutex" kept as a technical artifact) is a typing
+        // decision, not a lost row (tl-candidates-v81).
+        if (assertedIoc && entry && entry.candidate_type !== v.candidate_type &&
+            (entry.digest_kind || TYPE_LABEL_RECLASSIFICATIONS.has(String(entry.typing_reason || '')))) {
           explicitTableAssertions.rememberReclassified(v.candidate_type, v.normalized_value, entry.candidate_type);
         }
         if (assertedIoc && !entry) {
