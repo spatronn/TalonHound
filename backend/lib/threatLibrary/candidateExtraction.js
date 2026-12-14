@@ -420,8 +420,14 @@ export {
  * v80: an explicit IOC-table row that arrives after a candidate already holds
  * the table-row cap displaces a non-explicit row, so the asserted identity
  * stays visible to the completeness check.
+ * v81 (review batch 36207-36272): tl-table-v27. An indicator cell whose value
+ * the publisher's layout broke with spaces is one value when the pieces prove
+ * it: hex runs joining to exactly the row's declared digest length, or onion
+ * label runs joining to a checksum-valid v3 onion host. A row note that clears
+ * only the host ("the GitHub host alone is not malicious") does not cover the
+ * path-specific URL the row lists.
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v80';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v81';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';

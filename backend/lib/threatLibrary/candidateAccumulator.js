@@ -16,6 +16,10 @@ import { isDescriptionColumnMention } from './tableSemantics.js';
 import { DIGEST_KINDS, NON_FILE_DIGEST_KINDS, classifyHexDigest, coreferencedObjectDigest, digestRowLabel, namesFileSubject } from './digestSemantics.js';
 import { samePublisherHostFamily, surroundingWindow, URL_SCHEME_PREFIX_RE, markTruncatedUrlDuplicates, MAX_TABLE_ROWS_PER_CANDIDATE, OCCURRENCE_FORMS, annotatedDigestWindow, locateInBlockText, HASH_CANDIDATE_TYPES, MIN_TRUNCATED_DIGEST_PREFIX, candidateKey, digestColumnHeader, malwareConfigSlotKey } from './candidateHelpers.js';
 
+/** Type labels naming a per-victim / per-bot identifier (hex shape is not a digest). */
+const IDENTIFIER_TYPE_LABEL_RE =
+  /(?<![a-z0-9])(?:(?:personal|victim|user|client|bot|affiliate|company|machine|device|campaign|session|decryption|decryptor|unique)[\s_-]*id(?:entifier)?|guid|uuid)(?![a-z0-9])/i;
+
 /**
  * @param {{
  *   blocks: object[], tableOrdinals: Map, listLeadIns: Map, valueLineLeadIns: Map, codeListNames: Map,
@@ -411,6 +415,26 @@ export function createCandidateAccumulator(ctx) {
           typingMeta: { resolved_type: RESOLVED_TYPES.TECHNICAL_ARTIFACT, typing_reason: 'mutex_type_label' },
           isIoc: false,
           artifactKind: 'mutex',
+          typingSignals: null,
+          syntaxGuess: n.candidateType
+        });
+      }
+      // A row type label that names a per-victim / per-bot identifier
+      // ("872AA9DB… | Personal ID | Printed for this sample") types a hex run
+      // as that identifier, never a file digest; a declared hash type wins
+      // (tl-candidates-v81).
+      if (!declaredHash && ownLabel && IDENTIFIER_TYPE_LABEL_RE.test(String(ownLabel))) {
+        countReason(typeDiag.excluded_reasons, 'identifier_type_label');
+        return materialize({
+          candidateType: RESOLVED_TYPES.TECHNICAL_ARTIFACT,
+          normalizedValue: n.normalizedValue,
+          originalValue: extra.originalValue || n.originalValue,
+          n,
+          block,
+          extra,
+          typingMeta: { resolved_type: RESOLVED_TYPES.TECHNICAL_ARTIFACT, typing_reason: 'identifier_type_label' },
+          isIoc: false,
+          artifactKind: 'metadata',
           typingSignals: null,
           syntaxGuess: n.candidateType
         });

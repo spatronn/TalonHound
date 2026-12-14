@@ -65,8 +65,8 @@ const isMember = (x, value) => {
 };
 
 test('contract versions', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v80');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v26');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v81');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v27');
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
 });
 

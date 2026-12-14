@@ -55,10 +55,13 @@ import { createTableBlock } from '../canonicalDocument.js';
  * is no longer the token "com.Figure"; blocks are unchanged.
  * v16 (review queue 36054-36124): a rowspan cell is carried into the rows it
  * spans, so continuation rows keep their cells under their own headers.
+ * v17 (review batch 36207-36272): adjacent <code> values in one cell stay
+ * separate when a URL path ending in "/" is followed by a value that names its
+ * own host (HivePro "URLs" cells of redirect links); edge fragments still join.
  * Document extractor contract is threat_library_html_v16 so Refresh rebuilds
  * retained HTML under the current contract.
  */
-export const HTML_BLOCKS_VERSION = 'threat_library_html_v16';
+export const HTML_BLOCKS_VERSION = 'threat_library_html_v17';
 
 export function stripTags(s) {
   return String(s || '').replace(/<[^>]+>/g, ' ');
@@ -563,7 +566,28 @@ function renderedPreText(node) {
 }
 
 /** Text that continues its neighbour ("185.1", ".3", "host:"): a fragment, not a whole value. */
-const VALUE_FRAGMENT_EDGE_RE = /^[.,:;/@_\-\])}]|[.,:/@_\-[({]$/;
+const VALUE_START_EDGE_RE = /^[.,:;/@_\-\])}]/;
+const VALUE_END_EDGE_RE = /[.,:/@_\-[({]$/;
+
+/** A value that starts with its own host and a path ("l[.]culvers[.]com/s/c/") or a scheme. */
+const HOST_LED_VALUE_RE = /^(?:[a-z][a-z0-9+.-]*(?::|\[:\])\/\/|[a-z0-9_-]+(?:(?:\.|\[\.\]|\(\.\))[a-z0-9_-]+)*(?:\.|\[\.\]|\(\.\))[a-z]{2,63}(?::\d{1,5})?\/)/i;
+/** "host/path/" — a URL path the publisher ended with a slash, not a cut-off fragment. */
+const HOSTED_PATH_SLASH_RE = /(?:\.|\[\.\]|\(\.\))[a-z]{2,63}(?::\d{1,5})?\/(?:[^\s/]+\/)*$/i;
+
+/**
+ * Do two adjacent <code> values continue one another? A neighbour's edge
+ * ("185.1" | ".3", "http://h:443/" | "x.exe") joins them; a URL path that
+ * ends in "/" followed by a value that names its own host
+ * ("link[.]commerce7[.]com/ss/c/" | "l[.]culvers[.]com/s/c/") does not
+ * (threat_library_html_v17).
+ * @param {string} left
+ * @param {string} right
+ */
+function isValueFragmentBoundary(left, right) {
+  if (VALUE_START_EDGE_RE.test(right)) return true;
+  if (!VALUE_END_EDGE_RE.test(left)) return false;
+  return !(left.endsWith('/') && HOSTED_PATH_SLASH_RE.test(left) && HOST_LED_VALUE_RE.test(right));
+}
 
 /**
  * Text of one table cell. A cell made only of adjacent <code> elements
@@ -584,7 +608,7 @@ function cellTextOf(cell) {
     }
     if (kids.length >= 2 && kids.every((c) => isElement(c) && tagOf(c) === 'code')) {
       const values = kids.map((c) => textOf(c)).filter(Boolean);
-      if (values.length >= 2 && !values.some((v) => VALUE_FRAGMENT_EDGE_RE.test(v))) return values.join(' ');
+      if (values.length >= 2 && values.every((v, i) => i === 0 || !isValueFragmentBoundary(values[i - 1], v))) return values.join(' ');
     }
     return textOf(cell);
   }
