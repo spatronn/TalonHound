@@ -462,3 +462,15 @@ test('walkOtxSubscribedPulses without cursor sends no modified_since (before loo
   await walkOtxSubscribedPulses({ apiKey: 'k', modifiedSince: null, fetchFn, maxPages: 1 });
   assert.equal(new URL(capturedUrl).searchParams.has('modified_since'), false);
 });
+
+test('normalizeOtxIndicator keeps URL path case and lowercases scheme and host only', () => {
+  // Case-sensitive payload paths (batch 36207-36272: OTX had stored
+  // "/get/j4i2bwp1pd/netsrv.exe" for the publisher's "/get/J4I2BWp1pD/netsrv.exe").
+  assert.deepEqual(normalizeOtxIndicator('URL', 'HTTP://38.242.137.130:7000/get/J4I2BWp1pD/netsrv.exe'),
+    { observable: 'http://38.242.137.130:7000/get/J4I2BWp1pD/netsrv.exe', observableType: 'url' });
+  assert.equal(normalizeOtxIndicator('URL', 'https://HR.AiimsRaipur.edu.in/Information%20on%20the%20deceased.tar.gz?Q=A#Frag').observable,
+    'https://hr.aiimsraipur.edu.in/Information%20on%20the%20deceased.tar.gz?Q=A#Frag');
+  assert.equal(normalizeOtxIndicator('URI', 'https://User@Bad.COM:8443/X').observable, 'https://user@bad.com:8443/X');
+  // Scheme-less URL from a hostname indicator: host lowercased, path kept.
+  assert.equal(normalizeOtxIndicator('URL', 'Bad.COM/Path/File.EXE').observable, 'bad.com/Path/File.EXE');
+});
