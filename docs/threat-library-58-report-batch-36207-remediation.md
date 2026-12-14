@@ -29,7 +29,6 @@ Production was at `b0ce8cf` (`tl-candidates-v80`, `threat_library_html_v16`) at 
 | D3 | HivePro 36262 | One `<code>` per redirect URL; `/`-ending values glued 15 URLs into one | Per-boundary fragment test; host-led neighbours stay separate |
 | D4 | iZOOlogic 36248 | Ransom-note "Personal ID" typed as MD5 | Identifier type labels type hex as a technical artifact |
 | D5 | ReversingLabs 36270 | `(SHA-1 <hex>, MD5 <hex>)` description digests stayed Context Only | Whitespace separator after the algorithm label accepted |
-
 | D6 | iZOOlogic 36248 (after D4) | Explicit-table completeness counted the re-typed Personal ID row as a dropped row (critical `explicit_table_rows_dropped` blocked finalize) | Type-label re-typings (`identifier_type_label`, `mutex_type_label`) are recorded as deliberate reclassifications (PR #138) |
 | D7 | AlienVault OTX feed | The connector lowercased whole URLs, corrupting case-sensitive paths (all 2,472 OTX URL IOCs lowercase) | Lowercase only scheme and host; path/query/fragment kept; OTX tests added to CI (PR #139) |
 
