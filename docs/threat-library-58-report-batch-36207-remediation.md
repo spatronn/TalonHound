@@ -92,3 +92,17 @@ row or IOC link was affected.
 - Tests: PR CI ran the DB integration suites on Postgres 16 with zero skips (Threat Library 186,
   platform 34, file identity 9, MCP 4, tags 15, malware families 20, dashboard 6, migration
   chain 5, backup 4, setup 5, IOC-type repair 1); unit glob 2,273 pass / 0 fail.
+
+## CI follow-up: section-tree performance (PR #141)
+
+After #139 merged, `main` CI failed on `sectionTree/syntheticLabelStack.test.js`: 85k synthetic
+field labels took 181,205 ms (and 182,211 ms on this docs PR) against its 180,000 ms bound. It was
+not a regression from #137–#139: the same machine timed `b0ce8cf` at 91.3 s and `ba54399` at
+90.4 s; the CI runner is about twice as slow, so the test sat at its bound.
+
+The CPU profile placed ~70% of the time in refang and the row-line predicates, re-run on the same
+block text by every look-ahead. PR #141 memoizes those pure text predicates for the length of one
+`annotateSectionTree` call (85k labels: ~0.9 s) and leaves the bound unchanged. Annotation output
+is identical with and without the memo on every committed benchmark document (new metamorphic
+test) and on the stored HTML of all 58 batch reports (19,490 blocks), so no extraction version
+was bumped and no report needs a refresh.
