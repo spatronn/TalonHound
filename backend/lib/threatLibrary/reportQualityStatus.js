@@ -60,8 +60,9 @@ export function isSelfReferenceRegion(region, sourceUrl) {
   return samples.every((v) => selfReferenceKey(v) === self);
 }
 
-/** Form controls a dropped region may be: their values are site plumbing, not prose. */
-const FORM_CONTROL_REGION_KINDS = new Set(['input', 'select', 'option', 'button', 'form']);
+/** Form fields a dropped region may be: their values are site plumbing, not prose. A copy
+ * button is not one: it may carry any page of the site (see isSelfReferenceRegion). */
+const FORM_CONTROL_REGION_KINDS = new Set(['input', 'select', 'option', 'form']);
 
 function hostOf(url) {
   const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:\s]+)/i.exec(String(url || '').trim());

@@ -249,6 +249,7 @@ test('I: a dropped form field holding the publisher\'s own URL is not an unaccou
   // Another host in a form field, a non-form region with the publisher URL, or an unsampled value still count.
   const foreign = { ...form, sample_observables: ['https://evil-c2.example/gate'] };
   const div = { ...form, region_kind: 'div' };
+  assert.equal(isPublisherFormFieldRegion({ ...form, region_kind: 'button' }, source), false, 'a copy button may carry any page');
   const unsampled = { ...form, observable_count: 3 };
   assert.equal(isPublisherFormFieldRegion(foreign, source), false);
   assert.equal(isPublisherFormFieldRegion(div, source), false);
