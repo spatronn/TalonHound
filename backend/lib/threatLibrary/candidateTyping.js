@@ -43,7 +43,9 @@ export function resolveDottedTokenType(token, ctx = {}) {
 export function hostnameFromUrl(url) {
   try {
     const u = new URL(String(url));
-    return (u.hostname || '').toLowerCase().replace(/\.$/, '');
+    // WHATWG keeps the brackets of an IPv6 literal host ("[2a01:4f8::2]"); the
+    // host identity is the address itself (tl-candidates-v82).
+    return (u.hostname || '').toLowerCase().replace(/\.$/, '').replace(/^\[(.*)\]$/, '$1');
   } catch {
     const m = String(url).match(/^https?:\/\/([^\/?#:]+)/i);
     return m ? m[1].toLowerCase() : '';

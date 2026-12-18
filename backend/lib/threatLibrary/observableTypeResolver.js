@@ -108,7 +108,7 @@ import { isValidIpAddress } from '../publicIp.js';
  * whose last label is no delegated or private-use DNS suffix is the actor
  * workstation's name, not a host.
  */
-export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v32';
+export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v33';
 
 /**
  * Private-use DNS suffixes an organization's resolver serves (ICANN's reserved
@@ -715,6 +715,9 @@ function anglePlaceholderLength(s, i) {
   return m[0].length;
 }
 
+/** Scheme + an RFC 3986 IPv6 literal authority with an optional port. */
+const IPV6_LITERAL_AUTHORITY_RE = /^[a-z][a-z0-9+.-]*:\/\/\[[0-9a-f:.]{2,45}\](?::\d{1,5})?/i;
+
 /**
  * Parenthesis-balanced URL boundary (tl-type-resolver-v14). Publishers wrap
  * URLs in prose parentheses, annotate an optional query as "(?…)", and quote
@@ -735,6 +738,11 @@ export function trimUrlBoundary(urlish) {
   if (redaction > 0) v = v.slice(0, redaction);
   for (;;) {
     const before = v;
+    // The "]" that closes an IPv6 literal authority with no path
+    // ("https://[2a01:4f8::2]") is URL syntax, not trailing punctuation
+    // (tl-type-resolver-v33).
+    const v6Authority = IPV6_LITERAL_AUTHORITY_RE.exec(v);
+    if (v6Authority && /^[,.;:!?\]。，；‘’“”«»'"]*$/.test(v.slice(v6Authority[0].length))) return v6Authority[0];
     v = v.replace(/[,.;:!?\]。，；‘’“”«»'"]+$/, '');
     const opens = (v.match(/\(/g) || []).length;
     const closes = (v.match(/\)/g) || []).length;
@@ -1024,7 +1032,14 @@ export function resolveDottedToken(raw, ctx = {}) {
   });
 
   // 1. Source-typed labels are authoritative for the reading (not for validity).
-  if (declaredArtifact) return out('technical_artifact', `${label.kind}_label`, true);
+  //    Except a file-name label over a host the publisher defanged
+  //    ("Filename | MD5 | Description" tables listing "databox9714[.]com | – |
+  //    ClickFix C2"): nobody defangs a file name, so the defanged spelling of a
+  //    delegated DNS name is the publisher's own network reading
+  //    (tl-type-resolver-v33).
+  const defangedHostUnderFileLabel =
+    declaredArtifact && label.kind === 'file' && DEFANG_MARKER_RE.test(original) && hasDelegatedDnsSuffix(lower);
+  if (declaredArtifact && !defangedHostUnderFileLabel) return out('technical_artifact', `${label.kind}_label`, true);
   // A machine-name label ("Hostname | kali[.]kali", "Computer name: WIN-X.lab")
   // over a value whose last label is no delegated DNS suffix names the
   // actor's workstation, not a resolvable host (HivePro 36057,

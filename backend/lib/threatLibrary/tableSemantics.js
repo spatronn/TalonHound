@@ -135,7 +135,7 @@ function embeddedAbsoluteUrl(token) {
  * overlapping" the confirmed lure domains) maps the actor's lure domains to
  * the victims they impersonate; it is no breached-organization listing.
  */
-export const TABLE_SEMANTICS_VERSION = 'tl-table-v27';
+export const TABLE_SEMANTICS_VERSION = 'tl-table-v28';
 
 /** "0x" + exactly an MD5 run, as one whole token (v19). 40 / 64 hex are EVM values. */
 export const HEX_LITERAL_DIGEST_RE = /^0x([0-9a-f]{32})$/i;
@@ -701,7 +701,13 @@ function parseToken(token, declared, ctx = {}) {
     // keeps its original case so identifier segmentation is visible.
     // The publisher's own spelling (`EmbersAndBites[.]com`) when it is this
     // token: a defang marker is a network assertion the resolver must see.
-    const spelled = ctx.sourceToken && refangObservable(ctx.sourceToken) === t ? ctx.sourceToken : t;
+    // A port glued to the cell ("sin[.]centralus[.]cloudapp[.]azure[.]com:443")
+    // is split off the host; the host keeps its source spelling (tl-table-v28).
+    const sourceRefanged = ctx.sourceToken ? refangObservable(ctx.sourceToken) : null;
+    const portMatch = sourceRefanged && sourceRefanged !== t && sourceRefanged.startsWith(`${t}:`) && /^:\d{1,5}$/.test(sourceRefanged.slice(t.length))
+      ? /^(.*?)(?:\[:\]|:)\d{1,5}$/.exec(ctx.sourceToken)
+      : null;
+    const spelled = sourceRefanged === t ? ctx.sourceToken : portMatch && refangObservable(portMatch[1]) === t ? portMatch[1] : t;
     typing = resolveDottedTokenType(spelled, {
       surroundingText: '',
       typeLabel: ctx.typeLabel || null,
@@ -853,12 +859,17 @@ export function isValidV3OnionLabel(label) {
  * @param {{ type: string }|null} declared row / column type
  * @returns {string|null}
  */
-export function joinWrappedCellValue(text, declared = null) {
+export function joinWrappedCellValue(text, declared = null, opts = {}) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   const want = declared ? WRAPPED_DIGEST_LENGTH[declared.type] : undefined;
   if (want && SPACED_HEX_RE.test(t)) {
     const parts = t.split(' ');
-    if (parts.some((p) => p.length === 32 || p.length === 40 || p.length === 64)) return null;
+    if (parts.some((p) => p.length >= want)) return null;
+    // Runs of another digest's length ("<32 hex> <32 hex>" in a SHA256 row) may
+    // be two values under a wrong label. They are halves of the declared digest
+    // only when the same table already shows the publisher's layout breaking
+    // its digests at other lengths (tl-table-v28).
+    if (parts.some((p) => p.length === 32 || p.length === 40) && opts.layoutBreakProven !== true) return null;
     const joined = parts.join('');
     return joined.length === want ? joined : null;
   }
@@ -868,6 +879,47 @@ export function joinWrappedCellValue(text, declared = null) {
     if (isValidV3OnionLabel(label)) return `${label}${onion[2]}onion`;
   }
   return null;
+}
+
+const ALGORITHM_LABEL_LENGTH = Object.freeze({ md5: 32, sha1: 40, sha256: 64 });
+
+/**
+ * The table holds a digest the publisher's layout broke at non-digest lengths
+ * ("0e178997…5902e 7ffd5a23…1470 | SHA256"): its rows' spaced hex cells are
+ * layout breaks, not value lists (tl-table-v28).
+ * @param {string[][]} rows
+ * @param {string[]|null} headers
+ */
+function tableProvesDigestLayoutBreak(rows, headers) {
+  const headerLengths = (headers || []).map((h) => ALGORITHM_LABEL_LENGTH[String(h || '').toLowerCase().replace(/[\s-]/g, '')]).filter(Boolean);
+  for (const row of rows || []) {
+    const rowLengths = row.map((c) => ALGORITHM_LABEL_LENGTH[String(c || '').trim().toLowerCase().replace(/[\s-]/g, '')]).filter(Boolean);
+    const labelled = new Set([...rowLengths, ...headerLengths]);
+    if (!labelled.size) continue;
+    for (const cell of row) {
+      const t = String(cell || '').replace(/\s+/g, ' ').trim();
+      if (!SPACED_HEX_RE.test(t)) continue;
+      const parts = t.split(' ');
+      if (parts.some((p) => p.length === 32 || p.length === 40 || p.length === 64)) continue;
+      if (labelled.has(parts.join('').length)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Some table of the document proves the publisher's layout breaks digests
+ * (see tableProvesDigestLayoutBreak).
+ * @param {object[]} blocks canonical blocks
+ */
+export function documentProvesDigestLayoutBreak(blocks) {
+  for (const b of blocks || []) {
+    if (b?.type !== 'table' || !b.table) continue;
+    const headers = Array.isArray(b.table.headers) ? b.table.headers.map((h) => String(h ?? '')) : null;
+    const rows = (Array.isArray(b.table.rows) ? b.table.rows : []).map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? '')) : []));
+    if (tableProvesDigestLayoutBreak(rows, headers)) return true;
+  }
+  return false;
 }
 
 function parseIndicatorCellValues(cellText, declared = null, ctx = {}) {
@@ -887,7 +939,7 @@ function parseIndicatorCellValues(cellText, declared = null, ctx = {}) {
   // "payload.exe" on the next line): one value; `raw` keeps the cell as written.
   // A digest / onion host the layout broke with spaces reads as the joined
   // spelling; `raw` still keeps the cell as written.
-  const spacedJoin = joinWrappedCellValue(source, declared);
+  const spacedJoin = joinWrappedCellValue(source, declared, { layoutBreakProven: ctx.layoutBreakProven === true });
   const refanged = refangObservable(joinWrappedUrlTail(source) || spacedJoin || source);
   if (!refanged) return { values: [], rejected: [], reason: 'empty_indicator' };
   const whole = parseToken(refanged, declared, { ...ctx, sourceToken: spacedJoin || source });
@@ -1724,6 +1776,11 @@ function shouldDemoteDomainInFileColumn(value, row, col) {
   const description = String(row?.description || '');
   if (NETWORK_ROW_EVIDENCE_RE.test(description)) return false;
   const collision = isFilenameDomainCollisionSuffix(value.normalized_value || value.refanged || '');
+  // The publisher defanged the cell ("barracuda[.]name | – | Data leak site"):
+  // a file name is never defanged, so a clear DNS name keeps its reading even
+  // under a "Filename" header. Ambiguous file/TLD collisions still demote
+  // (tl-table-v28).
+  if (!collision && cellLooksDefanged(value) && !FILE_ROW_EVIDENCE_RE.test(description)) return false;
   const fileEvidence = FILE_ROW_EVIDENCE_RE.test(description) || columnIsFileNameColumn(col);
   if (fileEvidence) return true;
   if (collision) return true;
@@ -1835,6 +1892,7 @@ export function interpretIocTable(block, opts = {}) {
     result.reason = 'header_only';
     return result;
   }
+  const layoutBreakProven = opts.digestLayoutBreak === true || tableProvesDigestLayoutBreak(rows, headers);
 
   // Column intents: header hints first, then cell syntax. A software-version
   // column is never an indicator column: "2.3.20.2" under "Versions Affected"
@@ -2004,7 +2062,7 @@ export function interpretIocTable(block, opts = {}) {
       const roleLabel = rowRoleLabel && rowRoleLabel.col !== col.index && !declared ? rowRoleLabel.text : '';
       const typeLabel =
         (typeCellLabels ? typeCell : '') || roleLabel || (segment !== undefined ? segment.label : col.header) || null;
-      const parsed = parseIndicatorCell(cell, declared, { typeLabel });
+      const parsed = parseIndicatorCell(cell, declared, { typeLabel, layoutBreakProven });
       for (const v of parsed.values) {
         row.values.push({
           ...v,
@@ -2027,7 +2085,7 @@ export function interpretIocTable(block, opts = {}) {
       for (const m of text.matchAll(DESCRIPTION_LABELED_HASH_RE)) {
         const declared = parseDeclaredType(m[1]);
         if (!declared || !['sha256', 'sha1', 'md5'].includes(declared.type)) continue;
-        const parsed = parseIndicatorCell(m[2], declared, { typeLabel: m[1] });
+        const parsed = parseIndicatorCell(m[2], declared, { typeLabel: m[1], layoutBreakProven });
         for (const v of parsed.values) {
           if (v.candidate_type !== declared.type) continue;
           if (row.values.some((x) => x.candidate_type === v.candidate_type && x.normalized_value === v.normalized_value)) continue;

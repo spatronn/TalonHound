@@ -27,7 +27,10 @@ import { canonicalizeReportUrl } from '../importIdentity.js';
 
 // v9: a linked PDF yields its canonical document (the pdfIngest wrapper was read as
 // the document → 0 values), scoped to its own report Indicator membership.
-export const IOC_SOURCE_SCOPE_VERSION = 'tl-ioc-source-scope-v9';
+// v10: a repository-root pointer's candidate folder is corroborated by a README
+// that cites the same article on the publisher's former host (same long URL
+// slug) under the report's own title (ESET welivesecurity.com → eset.com/blog).
+export const IOC_SOURCE_SCOPE_VERSION = 'tl-ioc-source-scope-v10';
 
 /**
  * Section headings that never hold indicators. Antivirus detection-name lists
@@ -176,6 +179,35 @@ function reportLinkHost(hostname) {
 function pathSlug(pathname) {
   const parts = String(pathname || '').toLowerCase().split('/').filter(Boolean);
   return parts.length ? parts[parts.length - 1] : '';
+}
+
+/**
+ * The README names the same article on another host: a link whose terminal
+ * slug equals the report URL's long slug, and a README title that is the
+ * report's title. A publisher that moved its blog keeps both; an unrelated
+ * folder has neither (tl-ioc-source-scope-v10).
+ * @param {string} body README text
+ * @param {{ reportUrl?: string|null, reportTitle?: string|null }} report
+ */
+function readmeCitesReportElsewhere(body, report) {
+  let canonSlug = '';
+  try {
+    canonSlug = pathSlug(new URL(canonicalizeReportUrl(report.reportUrl) || '').pathname);
+  } catch {
+    return false;
+  }
+  if (canonSlug.length < 16 || !report.reportTitle) return false;
+  let slugCited = false;
+  for (const m of String(body || '').matchAll(/https?:\/\/[^\s<>"'`[\]]+/gi)) {
+    try {
+      if (pathSlug(new URL(m[0].replace(/[.,;:)]+$/, '')).pathname) === canonSlug) { slugCited = true; break; }
+    } catch {
+      // ignore
+    }
+  }
+  if (!slugCited) return false;
+  const heading = String(body).split(/\r?\n/).map((l) => l.trim()).find((l) => /^(?:=+|#+)\s+\S/.test(l)) || '';
+  return titleSimilarity(heading.replace(/^(?:=+|#+)\s+/, ''), report.reportTitle) >= 0.9;
 }
 
 function linksReport(text, reportUrl) {
@@ -717,6 +749,9 @@ export async function resolveGitHubCampaignFolder(gh, report, io, limits = {}) {
           const body = await io.readFile(readme.path);
           if (body && linksReport(body, report.reportUrl)) {
             return { ok: true, path: folder.path, reason: 'readme_links_report', candidates_checked: checked, requests };
+          }
+          if (body && readmeCitesReportElsewhere(body, report)) {
+            return { ok: true, path: folder.path, reason: 'readme_cites_report_slug_and_title', candidates_checked: checked, requests };
           }
         }
         next.push(folder.path);

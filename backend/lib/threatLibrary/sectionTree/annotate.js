@@ -86,6 +86,12 @@ const IPV6_LEADING_RE = /^\[?[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,}\b/i;
 
 /** "Description: Per-victim rule delivery": a field of a record, not a section label. */
 const KEY_VALUE_RECORD_LINE_RE = /^[A-Za-z][\w /-]{0,30}:\s+\S/;
+// The inventory's own count line ("136 indicators · 10 types", "4 IOCs",
+// "+63 more in the full PDF report"): a caption of the open IOC section, not a
+// topic label, so it never ends the authority of the groups after it
+// (tl-section-tree-v24).
+const INVENTORY_COUNT_LINE_RE =
+  /^(?:\d[\d,.]*\s+(?:indicators?|iocs?|observables?|artifacts?|entries|items|values)(?:\s*[·•|,;/–—-]\s*\d[\d,.]*\s+(?:types?|categories|kinds|groups))?|\+\s*\d[\d,.]*\s+more(?:\s+[\w-]+){0,6})\.?$/i;
 
 const LABELLED_DIGEST_ROW_RE = /^(?:sha-?(?:1|256|512)|md-?5)\b[\s:|-]+[a-f0-9]{32,128}\b/i;
 
@@ -941,7 +947,7 @@ function annotateSectionTreeWithMemo(doc, opts) {
       blocksAuthority: (isNegativeHeading && Boolean(nearestAuthoritative(stack))) ||
         !authoritative && !isNegativeHeading && Boolean(nearestAuthoritative(stack)) &&
         // A short line holding a field or a value is a row of the group, not a label.
-        !(!isRealHeading && (KEY_VALUE_RECORD_LINE_RE.test(t) || OBSERVABLE_RE.test(refangTextForExtraction(t)))) &&
+        !(!isRealHeading && (KEY_VALUE_RECORD_LINE_RE.test(t) || INVENTORY_COUNT_LINE_RE.test(t) || OBSERVABLE_RE.test(refangTextForExtraction(t)))) &&
         !isInventoryGroupHeading(t, groupLabel, blocks, i, chromeIds)
     };
     if (node.blocksAuthority) {

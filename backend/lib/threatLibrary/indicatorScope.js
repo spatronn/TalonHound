@@ -788,6 +788,10 @@ export function describesBenignComponent(masked) {
   return false;
 }
 
+/** How a clean host binary is used for side-loading — not a malice cue about that file. */
+const SIDELOAD_CARRIER_RE =
+  /\b(?:(?:abused|used|leveraged|exploited|misused)\s+(?:through|via|for|by\s+means\s+of)\s+(?:a\s+)?(?:dll\s+)?(?:side-?load\w*|search[\s-]order\s+hijack\w*)|(?:dll\s+)?side-?load(?:ing|ed)?\s+(?:host|target|carrier|parent)|loader\s+host|host\s+(?:process|binary|executable)\s+for\s+(?:the\s+)?(?:side-?load\w*|loader|malicious\s+dll))\b/gi;
+
 /**
  * A table row whose description calls the row's file legitimate, read with
  * sibling hashes collapsed so every digest of that one file sees the
@@ -797,7 +801,12 @@ export function describesBenignComponent(masked) {
  * @param {string} full row text with this value masked as OBSERVABLE
  */
 function rowSharesBenignDescription(full) {
-  const collapsed = String(full || '').replace(FOREIGN_OBSERVABLE_TOKEN_RE, ' ');
+  // The row's own file is the clean binary that CARRIES the side-loaded
+  // malicious DLL ("Clean, signed vendor binary (loader host)", "Legitimate
+  // software abused through DLL side-loading"): the side-load / loader words
+  // describe how it is used, not a change to the file (tl-candidates-v82).
+  // "Trojanized", "patched", "modified" etc. still keep the row an assertion.
+  const collapsed = String(full || '').replace(FOREIGN_OBSERVABLE_TOKEN_RE, ' ').replace(SIDELOAD_CARRIER_RE, ' ');
   if (ROW_MALICIOUS_RESOURCE_RE.test(collapsed)) return false;
   if (BENIGN_NEGATION_RE.test(collapsed)) return false;
   if (CONTRASTIVE_STANCE_RE.test(collapsed)) return false;
