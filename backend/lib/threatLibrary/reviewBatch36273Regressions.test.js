@@ -240,3 +240,20 @@ test('H: a repository-root pack is corroborated by a README citing the article o
     io(readme(report.reportTitle, 'https://www.welivesecurity.com/en/eset-research/uac-0099-targets-ukraine/')), { maxDepth: 3 });
   assert.equal(otherSlug.ok, false);
 });
+
+test('I: a dropped form field holding the publisher\'s own URL is not an unaccounted region (36294)', async () => {
+  const { isPublisherFormFieldRegion, unaccountedRegions } = await import('./reportQualityStatus.js');
+  const source = 'https://izoologic.com/threat-advisory/weekly-threat-intelligence-report-25-september-2026/';
+  const form = { region_kind: 'input', locator: 'input', observable_count: 1, sample_observables: ['https://izoologic.com/thank-you'], significant: true };
+  assert.equal(isPublisherFormFieldRegion(form, source), true);
+  // Another host in a form field, a non-form region with the publisher URL, or an unsampled value still count.
+  const foreign = { ...form, sample_observables: ['https://evil-c2.example/gate'] };
+  const div = { ...form, region_kind: 'div' };
+  const unsampled = { ...form, observable_count: 3 };
+  assert.equal(isPublisherFormFieldRegion(foreign, source), false);
+  assert.equal(isPublisherFormFieldRegion(div, source), false);
+  assert.equal(isPublisherFormFieldRegion(unsampled, source), false);
+  const report = { source_url: source, canonical_document: { blocks: [{ text: 'Weekly report body' }] } };
+  assert.deepEqual(unaccountedRegions({ report, significantRegions: [form, foreign, div] }).map((r) => r.region_kind + ':' + r.sample_observables[0]),
+    ['input:https://evil-c2.example/gate', 'div:https://izoologic.com/thank-you']);
+});
