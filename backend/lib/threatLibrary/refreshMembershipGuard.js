@@ -333,6 +333,42 @@ export function buildRefreshMembershipDiff({ previousRows, nextCandidates, previ
 }
 
 /**
+ * Candidate inventory a refresh leaves behind, by the same rule
+ * reconcileReportCandidates (original-document scope) applies: a stored row the
+ * document no longer (or never) produced is KEPT when it is linked-only
+ * (`has_original_document_occurrence = false`, e.g. extracted from an approved
+ * IOC Source) or has IOC Source provenance; only the others are deleted. A
+ * refreshed set holds document candidates only, so comparing it directly with
+ * the stored rows reports every linked-pack row as removed.
+ * @param {{
+ *   previousRows: object[],
+ *   nextCandidates: object[],
+ *   linkedCandidateIds?: Set<number|string>|Array<number|string>|null
+ * }} input `linkedCandidateIds` as in buildRefreshMembershipDiff
+ * @returns {{ before: number, after: number, added: string[], removed: string[], kept_by_linked_source: string[] }}
+ *   identities as `type:normalized_value`
+ */
+export function projectRefreshInventory({ previousRows, nextCandidates, linkedCandidateIds = null }) {
+  const linked = new Set([...(linkedCandidateIds || [])].map((id) => String(id)));
+  const prior = new Map((previousRows || []).map((r) => [key(r), r]));
+  const next = new Set((nextCandidates || []).map(key));
+  const removed = [];
+  const kept = [];
+  for (const [k, row] of prior) {
+    if (next.has(k)) continue;
+    const survives = row.has_original_document_occurrence === false || (row.id != null && linked.has(String(row.id)));
+    (survives ? kept : removed).push(k);
+  }
+  return {
+    before: prior.size,
+    after: next.size + kept.length,
+    added: [...next].filter((k) => !prior.has(k)),
+    removed,
+    kept_by_linked_source: kept
+  };
+}
+
+/**
  * Normalize a request / dispatch policy. Unknown input is `protect`.
  * @param {unknown} raw
  */

@@ -62,7 +62,8 @@ function buildPlanFingerprint(report, previousRows, refreshed, linkedCandidateId
 import {
   REFRESH_GUARD_THRESHOLDS,
   REFRESH_MEMBERSHIP_POLICIES,
-  compactRefreshMembershipDiff
+  compactRefreshMembershipDiff,
+  projectRefreshInventory
 } from '../lib/threatLibrary/refreshMembershipGuard.js';
 import {
   hasUsableDocument,
@@ -202,7 +203,12 @@ export function refreshMembershipPolicyFromArgs(args) {
   };
 }
 
-async function planRefresh(pool, report, membershipPolicy = null) {
+/**
+ * What a Refresh extraction would change (reads only).
+ * `candidates.removed` lists only rows the refresh would delete; rows an IOC
+ * Source provides are listed in `candidates.kept_by_linked_source`.
+ */
+export async function planRefresh(pool, report, membershipPolicy = null) {
   let document = report.canonical_document;
   let documentRebuilt = false;
   if (!hasUsableDocument(document)) return { refusable: 'refresh_document_missing' };
@@ -217,8 +223,8 @@ async function planRefresh(pool, report, membershipPolicy = null) {
   const previousRows = await loadReportCandidateRows(pool, report.id);
   const refreshed = await computeExtractionRefresh(pool, { report, document, previousRows, documentRebuilt });
   const linkedCandidateIds = await linkedRowsLeavingDocument(pool, previousRows, refreshed.candidates);
-  const before = new Map(previousRows.map((r) => [key(r), r]));
-  const after = new Map(refreshed.candidates.map((c) => [key(c), c]));
+  const inventory = projectRefreshInventory({ previousRows, nextCandidates: refreshed.candidates, linkedCandidateIds });
+  const deleted = new Set(inventory.removed);
   const indicators = (rows) => rows.filter((r) => isReportIndicatorMember(r)).map(key).sort();
   const beforeIndicators = indicators(previousRows);
   const afterIndicators = indicators(refreshed.candidates);
@@ -241,17 +247,18 @@ async function planRefresh(pool, report, membershipPolicy = null) {
     membership_diff: compactDiff,
     title: { current: report.title, next: title.changed ? title.title : report.title, changed: title.changed, source: title.source || null },
     candidates: {
-      before: previousRows.length,
-      after: refreshed.candidates.length,
-      added: [...after.keys()].filter((k) => !before.has(k)).map(show),
-      removed: [...before.keys()].filter((k) => !after.has(k)).map(show)
+      before: inventory.before,
+      after: inventory.after,
+      added: inventory.added.map(show),
+      removed: inventory.removed.map(show),
+      kept_by_linked_source: inventory.kept_by_linked_source.map(show)
     },
     indicators: {
       before: beforeIndicators.length,
       after: afterIndicators.length,
       unchanged: JSON.stringify(beforeIndicators) === JSON.stringify(afterIndicators)
     },
-    analyst_reviewed_rows: analystRows.map((r) => ({ identity: show(key(r)), review_status: r.review_status, kept: after.has(key(r)) })),
+    analyst_reviewed_rows: analystRows.map((r) => ({ identity: show(key(r)), review_status: r.review_status, kept: !deleted.has(key(r)) })),
     entity_links_to_unlink: [...vuln.entity_ids_removed, ...publisher.entity_ids_removed],
     publisher_entities_removed: publisher.entities_removed,
     summary: {
