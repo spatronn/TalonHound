@@ -309,7 +309,10 @@ export const IPV6_LOOPBACK_RE = /(?<![0-9a-fA-F:])::1(?![0-9a-fA-F:])/g;
 // http(s) plus WebSocket C2 (wss?/ws). FTP/SSH/etc. stay host-only via
 // NON_HTTP_NETWORK_SCHEME_RE — matching only http(s) collapsed `wss://host`
 // to a bare domain (tl-candidates-v53).
-export const URL_RE = /\b(?:https?|wss?):\/\/[^\s<>"'`\]‘’“”«»]+/gi;
+// The authority may be an RFC 3986 IPv6 literal ("https://[2a01:4f8::2]:8443/x",
+// malware configs with Yggdrasil 200::/7 C&C addresses): its "]" is part of the
+// URL. Elsewhere "]" still ends the match (tl-candidates-v82).
+export const URL_RE = /\b(?:https?|wss?):\/\/(?:\[[0-9A-Fa-f:.]{2,45}\][^\s<>"'`\]‘’“”«»]*|[^\s<>"'`\]‘’“”«»]+)/gi;
 /**
  * Scheme-less network resource: DNS-shaped host + path ("js.cache-mcp.com/layer.js").
  * The publisher gave no scheme, so none is invented: the exact host/path is

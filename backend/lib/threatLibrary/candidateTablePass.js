@@ -9,7 +9,7 @@ import { buildRowObservation } from './sourceObservation.js';
 import { descriptionClauseAssertsRole, tableColumnLabels, versionColumnTokens, OCCURRENCE_FORMS, HISTORICAL_RESOLUTION_ROW_RE, candidateKey, relatedValuesFromDescription } from './candidateHelpers.js';
 
 /** Typing reasons that re-type an asserted table value on the publisher's own label. */
-const TYPE_LABEL_RECLASSIFICATIONS = new Set(['identifier_type_label', 'mutex_type_label']);
+const TYPE_LABEL_RECLASSIFICATIONS = new Set(['identifier_type_label', 'mutex_type_label', 'registry_path_component']);
 
 /** Plain words (no dots, digits or slashes) around a value make the cell a sentence. */
 const SENTENCE_CELL_MIN_PLAIN_WORDS = 4;

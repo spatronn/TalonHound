@@ -87,8 +87,12 @@
  * v23: a synthetic label does not nest under the previous synthetic label.
  * Short unzoned paragraphs stay siblings, so a long run of field labels
  * cannot make section_path arrays grow with document length.
+ * v24 (review batch 36273-36312): the inventory's own count line under an IOC
+ * heading ("136 indicators · 10 types", "+63 more in the full PDF report")
+ * is a caption of that section; it no longer ends the authority of the
+ * indicator groups after it ("IPv483", "Domains2", "Email1").
  */
-export const SECTION_TREE_VERSION = 'tl-section-tree-v23';
+export const SECTION_TREE_VERSION = 'tl-section-tree-v24';
 
 /**
  * Authoritative scope-engine stamp when section-tree owns membership zones.

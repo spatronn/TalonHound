@@ -53,9 +53,9 @@ function find(cands, type, value) {
 const BODY = '<h2>Analysis</h2><p>The operators ran a multi-stage campaign against hospitality targets.</p>';
 
 test('versions: tl-candidates-v48, tl-section-tree-v11, tl-table-v14', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v81');
-  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v27');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v82');
+  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v24');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v28');
 });
 
 test('A. a qualified sibling heading with deeper domain groups stays in the IOC inventory', () => {

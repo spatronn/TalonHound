@@ -18,7 +18,26 @@ import { samePublisherHostFamily, surroundingWindow, URL_SCHEME_PREFIX_RE, markT
 
 /** Type labels naming a per-victim / per-bot identifier (hex shape is not a digest). */
 const IDENTIFIER_TYPE_LABEL_RE =
-  /(?<![a-z0-9])(?:(?:personal|victim|user|client|bot|affiliate|company|machine|device|campaign|session|decryption|decryptor|unique)[\s_-]*id(?:entifier)?|guid|uuid)(?![a-z0-9])/i;
+  /(?<![a-z0-9])(?:(?:personal|victim|user|client|bot|affiliate|company|machine|device|campaign|session|decryption|decryptor|unique|case)[\s_-]*id(?:entifier)?|guid|uuid)(?![a-z0-9])/i;
+
+/**
+ * A hex run that is one component of a Windows registry path
+ * ("HKEY_CURRENT_USER\Console\0\d33f351a…"): the name of a key or value,
+ * never a file digest (tl-candidates-v82).
+ */
+const REGISTRY_PATH_PREFIX_RE = /(?:^|[^\w\\])(?:HKEY_[A-Z_]+|HK(?:LM|CU|CR|U|CC))\\(?:[^\\"'|\r\n]{1,120}\\)*$/i;
+function isRegistryPathComponent(text, value) {
+  const hay = String(text || '');
+  const v = String(value || '').toLowerCase();
+  if (!hay || !v) return false;
+  const lower = hay.toLowerCase();
+  for (let at = lower.indexOf(v); at >= 0; at = lower.indexOf(v, at + 1)) {
+    const next = hay.charAt(at + v.length);
+    if (next && !/[\s\\"'|,;)\]]/.test(next)) continue;
+    if (REGISTRY_PATH_PREFIX_RE.test(hay.slice(Math.max(0, at - 260), at))) return true;
+  }
+  return false;
+}
 
 /**
  * @param {{
@@ -415,6 +434,24 @@ export function createCandidateAccumulator(ctx) {
           typingMeta: { resolved_type: RESOLVED_TYPES.TECHNICAL_ARTIFACT, typing_reason: 'mutex_type_label' },
           isIoc: false,
           artifactKind: 'mutex',
+          typingSignals: null,
+          syntaxGuess: n.candidateType
+        });
+      }
+      // The hex run names a registry key / value inside a registry path
+      // ("HKCU\Console\0\<32 hex>"): a host artifact, not a file sample.
+      if (!declaredHash && isRegistryPathComponent(line, n.normalizedValue)) {
+        countReason(typeDiag.excluded_reasons, 'registry_path_component');
+        return materialize({
+          candidateType: RESOLVED_TYPES.TECHNICAL_ARTIFACT,
+          normalizedValue: n.normalizedValue,
+          originalValue: extra.originalValue || n.originalValue,
+          n,
+          block,
+          extra,
+          typingMeta: { resolved_type: RESOLVED_TYPES.TECHNICAL_ARTIFACT, typing_reason: 'registry_path_component' },
+          isIoc: false,
+          artifactKind: 'registry',
           typingSignals: null,
           syntaxGuess: n.candidateType
         });

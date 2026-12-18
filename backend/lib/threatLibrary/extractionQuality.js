@@ -89,8 +89,11 @@ import { annotateSectionTree } from './sectionTree/annotate.js';
  * v17 (import audit 35890–35901): check 28 raises the critical
  * `ioc_section_region_dropped` when a dropped region carries an IOC section
  * heading (BI.ZONE 35901: the whole article sat in a discarded <template>).
+ * v19 (review batch 36273-36312): check 10 reads the pieces of a table cell the
+ * layout broke with spaces as the joined value they form (tl-table-v28), not
+ * as missing observables.
  */
-export const EXTRACTION_QUALITY_VERSION = 'tl-quality-v18';
+export const EXTRACTION_QUALITY_VERSION = 'tl-quality-v19';
 
 export const QUALITY_SEVERITIES = Object.freeze(['info', 'warning', 'high']);
 const SEVERITY_RANK = Object.freeze({ info: 1, warning: 2, high: 3 });
@@ -896,9 +899,13 @@ export function assessExtractionQuality(input) {
       ? interp.indicator_columns
       : (interp.columns || []).filter((c) => c.intent === 'indicator').map((c) => c.index);
     for (const row of interp.rows || []) {
+      // Pieces of one value the layout broke with spaces ("<32 hex> <32 hex>"
+      // read as one SHA256, tl-table-v28) are that value, not missing ones.
+      const joined = (row.values || []).filter((v) => v.wrapped_cell).map((v) => String(v.normalized_value || '').toLowerCase());
       for (const col of cols) {
         for (const tok of cellObservableTokens(row.cells?.[col])) {
           if (candidateValues.has(tok)) continue;
+          if (joined.some((j) => j.length > tok.length && j.includes(tok))) continue;
           if (!missingByTable.has(b.id)) missingByTable.set(b.id, { ids: new Set(), heading: b.section_heading || null, zone: b.zone || null });
           missingByTable.get(b.id).ids.add(tok);
         }

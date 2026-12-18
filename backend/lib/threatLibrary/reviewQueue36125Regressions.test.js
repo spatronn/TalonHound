@@ -28,8 +28,8 @@ import { TABLE_SEMANTICS_VERSION } from './tableSemantics.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';
 
 test('review queue 36125 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v81');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v27');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v82');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v28');
 });
 
 const URL = 'https://publisher.example/research';

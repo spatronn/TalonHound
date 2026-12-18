@@ -77,8 +77,8 @@ const APPENDIX_VALUES = [
 ];
 
 test('contract versions', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v81');
-  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v23');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v82');
+  assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v24');
 });
 
 test('A. a section that declares it adds indicators is publisher indicator scope', () => {

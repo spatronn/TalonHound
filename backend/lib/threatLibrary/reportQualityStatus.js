@@ -60,6 +60,31 @@ export function isSelfReferenceRegion(region, sourceUrl) {
   return samples.every((v) => selfReferenceKey(v) === self);
 }
 
+/** Form fields a dropped region may be: their values are site plumbing, not prose. A copy
+ * button is not one: it may carry any page of the site (see isSelfReferenceRegion). */
+const FORM_CONTROL_REGION_KINDS = new Set(['input', 'select', 'option', 'form']);
+
+function hostOf(url) {
+  const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:\s]+)/i.exec(String(url || '').trim());
+  return m ? m[1].toLowerCase().replace(/^www\./, '') : '';
+}
+
+/**
+ * A dropped form control whose only values are URLs on the publisher's own host
+ * (a newsletter form's hidden "thank-you" redirect) is site chrome, not lost
+ * report content. Every value must have been sampled and every sample must be
+ * on the report's own host (review batch 36273, iZOOlogic 36294).
+ * @param {{ region_kind?: string, observable_count: number, sample_observables?: string[] }} region
+ * @param {string|null|undefined} sourceUrl
+ */
+export function isPublisherFormFieldRegion(region, sourceUrl) {
+  const host = hostOf(sourceUrl);
+  const samples = Array.isArray(region?.sample_observables) ? region.sample_observables : [];
+  if (!host || !samples.length || !FORM_CONTROL_REGION_KINDS.has(String(region?.region_kind || '').toLowerCase())) return false;
+  if (Number(region?.observable_count) > samples.length) return false;
+  return samples.every((v) => /^https?:\/\//i.test(String(v || '').trim()) && hostOf(v) === host);
+}
+
 /**
  * Lower-cased text of every canonical-document block (tables flattened into their
  * block text), or null when the report row carries no document.
@@ -111,7 +136,8 @@ export function unaccountedRegions(s) {
   const sourceUrl = s.report?.source_url || null;
   const documentText = documentTextForCoverage(s.report);
   return (s.significantRegions || []).filter(
-    (r) => r.observable_count > 0 && !isSelfReferenceRegion(r, sourceUrl) && !isDuplicatedInDocumentRegion(r, documentText)
+    (r) => r.observable_count > 0 && !isSelfReferenceRegion(r, sourceUrl) && !isPublisherFormFieldRegion(r, sourceUrl) &&
+      !isDuplicatedInDocumentRegion(r, documentText)
   );
 }
 

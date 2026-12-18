@@ -31,8 +31,8 @@ import { extractCanonicalDocumentFromHtml } from './extract/extractHtml.js';
 import { detectReportPublicationDate, extractHtmlPublicationDate, PUBLICATION_DATE_EXTRACTOR_VERSION } from './publicationDate.js';
 
 test('review queue 35986 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v81');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v27');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v82');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v28');
   assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v17');
   assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v8');
 });

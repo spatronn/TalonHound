@@ -426,8 +426,17 @@ export {
  * label runs joining to a checksum-valid v3 onion host. A row note that clears
  * only the host ("the GitHub host alone is not malicious") does not cover the
  * path-specific URL the row lists.
+ * v82 (review batch 36273-36312): a URL whose authority is an IPv6 literal
+ * ("https://[2a01:4f8::2]:8443/x", a Yggdrasil C&C in a malware config) is one
+ * URL candidate; a hex run that is a component of a registry path, or whose
+ * row type is a ransom-note "Case ID", is a technical artifact; a clean binary
+ * that only carries a side-loaded DLL ("Clean, signed vendor binary (loader
+ * host)") is not asserted; a host the publisher defanged in a "Filename"
+ * column is a domain (tl-type-resolver-v33); a SHA256 row broken into two
+ * 32-hex halves is one SHA256 (tl-table-v28); an inventory count line
+ * ("136 indicators · 10 types") no longer ends IOC scope (tl-section-tree-v24).
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v81';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v82';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';

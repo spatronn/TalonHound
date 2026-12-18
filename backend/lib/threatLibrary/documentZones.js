@@ -8,7 +8,7 @@ import { collapseLetterSpacing, isObservableOnlyLine, hasCitationMarker, invento
 import { refangTextForExtraction } from './defang.js';
 import { isPrivateOrReservedAddress } from './candidateValue.js';
 import { classifyTypeLabel } from './observableTypeResolver.js';
-import { interpretIocTable, looksLikeIocTableHeader, parseDeclaredType, tableVersionColumns } from './tableSemantics.js';
+import { documentProvesDigestLayoutBreak, interpretIocTable, looksLikeIocTableHeader, parseDeclaredType, tableVersionColumns } from './tableSemantics.js';
 import {
   classifySectionRole,
   isAnnotatedIndicatorRowLine,
@@ -608,6 +608,9 @@ export function annotateDocumentZones(doc, opts = {}) {
   let currentTypeLabel = null;
   /** Software-version columns of the last table, carried across page-break chrome only. */
   let versionCarry = null;
+  // One publisher layout per page: a digest it broke at non-digest lengths in
+  // any table makes its other spaced digest cells layout breaks too (tl-table-v28).
+  const digestLayoutBreak = documentProvesDigestLayoutBreak(blocks);
 
   for (let i = 0; i < blocks.length; i += 1) {
     const b = blocks[i];
@@ -694,7 +697,8 @@ export function annotateDocumentZones(doc, opts = {}) {
       const interpretation = interpretIocTable(b, {
         negativeZone: negative,
         versionColumns: versions.columns,
-        inAuthoritativeScope: STRONG_IOC_ZONES.has(zone)
+        inAuthoritativeScope: STRONG_IOC_ZONES.has(zone),
+        digestLayoutBreak
       });
       b.ioc_table = interpretation;
       if (interpretation.kind === 'ioc_table' && interpretation.explicit && !negative && !STRONG_IOC_ZONES.has(zone)) {
