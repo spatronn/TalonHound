@@ -278,6 +278,59 @@ function isDefangedExecutionCradleArgument(candidate) {
   }));
 }
 
+/** Windows form of the last cradle shape: download to a file, then run that file. */
+const CMD_DOWNLOAD_RUN_RE =
+  /\bcurl(?:\.exe)?\b[^\n|]{0,200}?\s(?:-o|--output)\s+"?([^\s"&|]+)"?\s+["']?((?:h(?:tt|xx)ps?|https?\[:\])[^\s'"|;&<]+)["']?[^\n&|]{0,40}&{1,2}\s*(?:start\s+(?:""\s+)?|call\s+)?"?([^\s"&|]+)/gi;
+
+const MALICIOUS_FILE_AT_RE =
+  /\b(?:malicious|trojani[sz]ed|backdoored|weaponi[sz]ed|infected)\s+(?:[\w.-]+\s+){0,4}?(?:\([\w .-]{1,20}\)\s+)?(?:app|apk|ipa|application|package|installer|file|archive|script|binary|executable|document|dll)s?(?:\s+\([\w .-]{1,20}\))?(?:\s+files?)?\s+(?:(?:is|was|are|were)\s+)?(?:for\s+download|(?:available|offered|hosted|served|distributed|downloaded|downloadable)(?:\s+for\s+download)?)\s+(?:at|from|on|via)\s+OBSERVABLE/i;
+const OPERATOR_SITE_RE =
+  /\b(?:distributed|downloaded|delivered|served|hosted|offered|installed)\b[^.;|]{0,80}?\b(?:operators?|attackers?|threat\s+actors?|actors?|adversar(?:y|ies))['’]s?\s+(?:own\s+)?(?:web\s?site|site|server|domain|host|repository|page|store)\s*[(:]?\s*OBSERVABLE/i;
+const STAGER_ROLE_RE =
+  /OBSERVABLE\)?,?\s+(?:which|that)?\s*(?:acts?|acted|acting|serves?|served|serving|is\s+used|was\s+used|used)\s+as\s+(?:an?\s+|the\s+)?(?:[\w-]+\s+){0,2}?(?:stager|staging\s+(?:server|host|site|repository|area)|dead[\s-]?drop|dropper|drop\s+(?:site|zone|point))\b/i;
+
+function maskExactValue(text, value) {
+  const bare = String(value || '').toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/\/+$/, '');
+  if (bare.length < 4) return [];
+  const t = refangTextForExtraction(String(text || ''));
+  const lower = t.toLowerCase();
+  const out = [];
+  for (let at = lower.indexOf(bare); at >= 0; at = lower.indexOf(bare, at + bare.length)) {
+    const end = at + bare.length;
+    // Only this identity: "host/x" never matches inside "host/x/y" or "sub.host/x".
+    if (/^\/?[\w%?=&#-]|^\/[^\s]|^\.[\w]/.test(t.slice(end)) || /[\w.@-]$/.test(t.slice(0, at))) continue;
+    const head = t.slice(0, at).replace(/[a-z][a-z0-9+.-]*:\/\/$/i, '');
+    out.push(`${head}OBSERVABLE${t.slice(end).replace(/^\//, '')}`);
+  }
+  return out;
+}
+
+/**
+ * The publisher's sentence states what THIS value does: a malicious file is
+ * offered for download at it, something is distributed from the operator's own
+ * site (the value), or the value acts as a stager. The value must sit in the
+ * phrase's own slot, so another URL in the same sentence never qualifies.
+ * Evidence for an analyst promotion only (corroboration still required), never
+ * membership, and never over a provider / benign policy.
+ * @param {object} candidate
+ */
+function hasExactUseStatement(candidate) {
+  const type = typeOf(candidate);
+  if (type !== 'url' && type !== 'domain') return false;
+  const raws = [String(candidate?.evidence_text || ''), ...occurrencesOf(candidate).map((o) => String(o?.surrounding_text || ''))];
+  return raws.some((raw) => maskExactValue(raw, candidate?.normalized_value).some((m) =>
+    MALICIOUS_FILE_AT_RE.test(m) || OPERATOR_SITE_RE.test(m) || STAGER_ROLE_RE.test(m)));
+}
+
+/** A defanged URL saved by curl to a file that the same Windows command then runs. */
+function isDefangedCmdDownloadRun(candidate) {
+  if (typeOf(candidate) !== 'url') return false;
+  const target = urlKey(candidate?.normalized_value || candidate?.original_value);
+  const raws = [String(candidate?.evidence_text || ''), ...occurrencesOf(candidate).map((o) => String(o?.surrounding_text || ''))];
+  return Boolean(target) && raws.some((raw) => [...raw.matchAll(CMD_DOWNLOAD_RUN_RE)].some((m) =>
+    DEFANGED_TOKEN_RE.test(m[2]) && urlKey(m[2]) === target && m[3].toLowerCase() === m[1].toLowerCase()));
+}
+
 function hasOperationalEvidence(candidate) {
   if (relationOf(candidate) === 'operational_malicious') return true;
   if (occurrencesOf(candidate).some((occ) => String(occ?.relation_marker || '') === 'operational')) return true;
@@ -556,7 +609,8 @@ export function classifyPromoteEligibility(candidate, opts = {}) {
   // A role label never outweighs a provider / benign reading of the value itself,
   // and neither does a configuration slot (a config may point at a real service).
   const narrativeOperational = hasOperationalEvidence(candidate) ||
-    (!providerPolicy && !negativePolicy && hasPublisherRoleLabel(candidate));
+    (!providerPolicy && !negativePolicy &&
+      (hasPublisherRoleLabel(candidate) || hasExactUseStatement(candidate) || isDefangedCmdDownloadRun(candidate)));
   const configEvidence = !narrativeOperational && !providerPolicy && !negativePolicy &&
     hasMalwareConfigurationEvidence(candidate);
   const operational = narrativeOperational || configEvidence;

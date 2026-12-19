@@ -84,7 +84,7 @@ test('contract versions', () => {
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v24');
   assert.equal(EXTRACTION_QUALITY_VERSION, 'tl-quality-v19');
   assert.equal(EVIDENCE_INTEGRITY_VERSION, 'tl-evidence-integrity-v3');
-  assert.equal(IOC_SOURCE_SCOPE_VERSION, 'tl-ioc-source-scope-v10');
+  assert.equal(IOC_SOURCE_SCOPE_VERSION, 'tl-ioc-source-scope-v11');
 });
 
 // --- RC-1 -----------------------------------------------------------------------

@@ -14,7 +14,8 @@
  * nothing) unless the duplicate is provably redundant for everything that
  * carries an analyst obligation or reaches IOCs:
  *   - a shared, proven source identity key (redirect / corroborated canonical
- *     / WordPress post id / submitted URL) — titles, dates, IOC sets are never
+ *     / WordPress post id / submitted URL / with `verifyMoved`, a live redirect
+ *     from one report's address to the other's) — titles, dates, IOC sets are never
  *     identity evidence;
  *   - every IOC the duplicate links (matched_ioc_id) is linked by the primary;
  *   - every duplicate candidate exists on the primary (type + value), and any
@@ -41,6 +42,7 @@
 import { readArtifactBuffer } from './artifactStore.js';
 import { lockIdentityKeys, recordIdentityKeys, resolvePrimaryReport } from './importIdentity.js';
 import { resolveSourceIdentity } from './sourceIdentity.js';
+import { withMovedArticleProof } from './movedArticle.js';
 import { markReportSuperseded } from './sourceIdentityClaim.js';
 import { AUDIT_ACTION, AUDIT_SEVERITY, AUDIT_STATUS } from '../auditConstants.js';
 import { reportAuditEntity, reportAuditSnapshot } from './audit.js';
@@ -430,12 +432,23 @@ async function loadReportForUpdate(client, publicId) {
  *   actor?: { publicId?: string, email?: string, username?: string, role?: string }|null,
  *   auditLogInTransaction: (client: object, event: object) => Promise<void>,
  *   dryRun?: boolean,
- *   deps?: { readArtifact?: Function },
+ *   verifyMoved?: boolean, // ask the publisher whether one address redirects to the other
+ *   deps?: { readArtifact?: Function, fetchUrl?: Function },
  *   accept?: { reason?: string, secondaryOnlyContext?: boolean, decisionConflicts?: string[] }|null
  * }} input
  */
 export async function reconcileDuplicateReports(pool, input) {
-  const { primaryPublicId, secondaryPublicId, actor = null, auditLogInTransaction, dryRun = false, deps = {}, accept = null } = input;
+  const { primaryPublicId, secondaryPublicId, actor = null, auditLogInTransaction, dryRun = false, verifyMoved = false, deps = {}, accept = null } = input;
+  // Network before the transaction: no row lock is held while a publisher answers.
+  let moved = null;
+  if (verifyMoved) {
+    const load = async (publicId) => (await pool.query('SELECT * FROM threat_reports WHERE public_id = $1::uuid', [publicId])).rows[0] || null;
+    const [p0, s0] = [await load(primaryPublicId), await load(secondaryPublicId)];
+    const before = [p0 && await resolveStoredReportIdentity(pool, p0, deps), s0 && await resolveStoredReportIdentity(pool, s0, deps)];
+    const after = await withMovedArticleProof(before[0], before[1], deps);
+    const gained = (i) => (after[i]?.keys || []).filter((k) => !(before[i]?.keys || []).includes(k));
+    moved = { primary: gained(0), secondary: gained(1) };
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -451,8 +464,9 @@ export async function reconcileDuplicateReports(pool, input) {
       await client.query('ROLLBACK');
       return { status: 'already_reconciled', primary_report_id: primary.public_id, secondary_report_id: secondary.public_id };
     }
-    const primaryIdentity = primary ? await resolveStoredReportIdentity(client, primary, deps) : null;
-    const secondaryIdentity = secondary ? await resolveStoredReportIdentity(client, secondary, deps) : null;
+    const withMoved = (identity, keys) => (identity && keys?.length ? { ...identity, keys: [...identity.keys, ...keys] } : identity);
+    const primaryIdentity = withMoved(primary ? await resolveStoredReportIdentity(client, primary, deps) : null, moved?.primary);
+    const secondaryIdentity = withMoved(secondary ? await resolveStoredReportIdentity(client, secondary, deps) : null, moved?.secondary);
     const plan = await planReportReconciliation(client, { primary, secondary, primaryIdentity, secondaryIdentity, accept });
     if (!plan.ok || dryRun) {
       await client.query('ROLLBACK');

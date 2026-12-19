@@ -64,6 +64,7 @@ import { buildAiProvenance, fetchModelIdentity } from './ai/modelIdentity.js';
 import { computeAiCoverage } from './ai/analyze.js';
 import { resolveSourceIdentity } from './sourceIdentity.js';
 import { claimFetchedReportIdentity } from './sourceIdentityClaim.js';
+import { findMovedArticleKeys } from './movedArticle.js';
 
 // Deterministic stages live in extractionStages.js (shared with the
 // AI-free extraction refresh); re-exported for existing callers.
@@ -984,8 +985,9 @@ export async function runAnalysisPipeline(pool, ctx, deps = {}) {
  * @param {object} pool fenced pool
  * @param {object} report
  * @param {{ url: string, finalUrl?: string, bodyText?: string|null }} fetched
+ * @param {{ fetchUrl?: Function }} [deps]
  */
-export async function claimReportSourceIdentity(pool, report, fetched) {
+export async function claimReportSourceIdentity(pool, report, fetched, deps = {}) {
   if (report.source_type !== 'url') return null;
   let identity;
   try {
@@ -1003,6 +1005,21 @@ export async function claimReportSourceIdentity(pool, report, fetched) {
     [report.id]
   );
   const allowSupersede = !report.finalized_at && rows[0]?.has_candidates !== true;
+  // An article the publisher moved to another host: the stored report's address
+  // redirects here now (movedArticle.js). Only for a report that may still be
+  // superseded; a failed lookup never fails the import.
+  if (allowSupersede) {
+    try {
+      const moved = await findMovedArticleKeys(pool, {
+        reportId: report.id,
+        url: identity.final_url || identity.submitted_url,
+        keys: identity.keys
+      }, deps);
+      if (moved.length) identity = { ...identity, keys: [...identity.keys, ...moved] };
+    } catch (err) {
+      log.warn('moved article lookup failed (non-fatal)', { reportId: report.id, error: err.message });
+    }
+  }
   const result = await claimFetchedReportIdentity(pool, { reportId: report.id, identity, allowSupersede });
   if (result.outcome === 'conflict' || result.outcome === 'ambiguous') {
     log.warn('source identity matches another report; not merged automatically', {
