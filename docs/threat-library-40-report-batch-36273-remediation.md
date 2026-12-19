@@ -51,8 +51,8 @@ Dry-run deltas matched the offline replay exactly. 36282, 36288, 36291, 36302, 3
 with `--accept-membership-changes` and the preview fingerprint (each lost assertion is a corrected
 false positive); 36295 and 36308 applied without acceptance. No reviewed row or IOC link changed.
 
-**36278 was not refreshed:** its dry run would have deleted the 24 MD5/SHA-256 rows extracted from
-the approved ESET linked pack. The only gain (the config C2 URL) duplicates the approved IPv6 C2.
+**36278 was not refreshed:** its dry run listed the 24 MD5/SHA-256 rows extracted from the approved
+ESET linked pack as removed. That was a dry-run reporting error, since fixed: a refresh keeps them. The only gain (the config C2 URL) duplicates the approved IPv6 C2.
 
 ## Analyst decisions
 
@@ -87,7 +87,6 @@ the approved ESET linked pack. The only gain (the config C2 URL) duplicates the 
 ## Open items
 
 - AI provider offline: entity, relationship, ATT&CK and summary coverage is absent for all 40.
-- Refresh deletes linked-pack rows of a report whose pack was already extracted (36278).
 - ESET pack READMEs' back-links to the article become `linked_source_ioc` URL candidates.
 - Narrative payload / stager URLs are blocked from promotion even with explicit publisher wording.
 - Not extracted by design: hashes present only in link `href`s (Gorbag VirusTotal link,

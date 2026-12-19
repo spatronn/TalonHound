@@ -81,7 +81,8 @@ import {
   buildRefreshMembershipDiff,
   compactRefreshMembershipDiff,
   evaluateRefreshMembershipGuard,
-  normalizeRefreshMembershipPolicy
+  normalizeRefreshMembershipPolicy,
+  projectRefreshInventory
 } from './refreshMembershipGuard.js';
 
 const log = createServiceLogger('threat-library');
@@ -450,11 +451,17 @@ export async function previewExtractionRefresh(pool, report, opts = {}) {
   const refreshed = await computeExtractionRefresh(pool, { report, document, previousRows, documentRebuilt });
   const linkedCandidateIds = await linkedRowsLeavingDocument(pool, previousRows, refreshed.candidates);
   const { diff, guard } = guardExtractionRefresh(report, previousRows, refreshed, opts.membershipPolicy, { linkedCandidateIds });
+  const inventory = projectRefreshInventory({ previousRows, nextCandidates: refreshed.candidates, linkedCandidateIds });
   return {
     preview: true,
     extraction_contract: THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION,
     document_rebuilt: documentRebuilt,
-    candidates: { before: previousRows.length, after: refreshed.candidates.length },
+    candidates: {
+      before: inventory.before,
+      after: inventory.after,
+      removed: inventory.removed.length,
+      kept_by_linked_source: inventory.kept_by_linked_source.length
+    },
     guard,
     membership_diff: compactRefreshMembershipDiff(diff, 100),
     quality: compactExtractionQuality(refreshed.diagnostics?.quality || null),

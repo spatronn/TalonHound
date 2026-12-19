@@ -1262,6 +1262,60 @@ test('linked-source preservation end-to-end: a reviewed row that leaves the docu
   assert.equal(db.report.analysis_progress.last_refresh.membership_diff.counts.reviewed_candidates_deleted, 0);
 });
 
+/** An approved row only the extracted IOC pack provides: never in the document, linked to the source. */
+async function seedWithLinkedPackRow() {
+  const seeded = await seedWithReviewedNarrativeRow();
+  const row = seeded.db.candidates.find((c) => c.normalized_value === 'linked-only-now.example');
+  Object.assign(row, { review_status: 'approved', promotion_outcome: 'created', has_original_document_occurrence: false });
+  seeded.db.sourceLinks.push(row.id);
+  return { ...seeded, row: clone(row) };
+}
+
+test('linked-pack rows: the refresh leaves them untouched and preview / CLI dry-run report them kept, not removed', async (t) => {
+  const { deps } = noAiSpies(t);
+  const { db, pool, row } = await seedWithLinkedPackRow();
+  const { previewExtractionRefresh } = await import('./extractionRefresh.js');
+  const { planRefresh } = await import('../../scripts/threat-library-report-maintenance.js');
+  const identity = `${row.candidate_type}:${row.normalized_value}`;
+
+  const preview = await previewExtractionRefresh(pool, clone(db.report));
+  const plan = await planRefresh(pool, clone(db.report));
+  assert.equal(preview.guard.decision, 'apply');
+  assert.equal(preview.candidates.kept_by_linked_source, 1);
+  assert.equal(plan.candidates.kept_by_linked_source.length, 1);
+  assert.ok(!JSON.stringify(plan.candidates.removed).includes(row.normalized_value), identity);
+  const reviewed = plan.analyst_reviewed_rows.filter((r) => JSON.stringify(r.identity).includes(row.normalized_value));
+  assert.deepEqual(reviewed.map((r) => r.kept), [true]);
+
+  const result = await refresh(pool, deps);
+  assert.equal(result.ok, true, JSON.stringify(result.summary?.membership_guard));
+  assert.deepEqual(db.candidates.find((c) => c.id === row.id), row, 'row, analyst decision and promotion unchanged');
+  // Both dry-run reports describe the inventory the refresh really left.
+  assert.equal(preview.candidates.after, db.candidates.length);
+  assert.equal(plan.candidates.after, db.candidates.length);
+  assert.equal(preview.candidates.removed, result.summary.removed);
+  assert.equal(plan.candidates.removed.length, result.summary.removed);
+});
+
+test('a reviewed document row that loses its only provenance is listed as removed and blocked, even next to a kept pack row', async (t) => {
+  const { deps } = noAiSpies(t);
+  const { db, pool, row } = await seedWithLinkedPackRow();
+  const { planRefresh } = await import('../../scripts/threat-library-report-maintenance.js');
+  db.candidates.push({
+    ...clone(row), id: 9998, public_id: crypto.randomUUID(), normalized_value: 'unlinked-gone.example',
+    original_value: 'unlinked-gone.example', has_original_document_occurrence: true
+  });
+  const before = clone(db.candidates);
+  const plan = await planRefresh(pool, clone(db.report));
+  assert.equal(plan.candidates.removed.length, 1);
+  assert.ok(JSON.stringify(plan.candidates.removed).includes('unlinked-gone.example'));
+  assert.equal(plan.membership_guard.decision, 'block');
+  assert.ok(plan.membership_guard.reasons.some((r) => r.code === 'reviewed_candidate_deleted' && r.material));
+  const result = await refresh(pool, deps);
+  assert.equal(result.ok, false);
+  assert.deepEqual(db.candidates, before, 'nothing written');
+});
+
 test('the same reviewed row without IOC Source provenance is a real deletion and is blocked', async (t) => {
   const { deps } = noAiSpies(t);
   const { db, pool } = await seedWithReviewedNarrativeRow();
