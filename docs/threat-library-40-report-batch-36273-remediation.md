@@ -2,13 +2,15 @@
 
 Review date: 2026-12-18. Scope: the 40 `review_ready` reports imported 2026-12-15 – 2026-12-18
 (DB ids 36273–36312): 16 ESET, 8 iZOOlogic weeklies, 4 Huntress, 4 Hunt.io, 3 HivePro, 3 Securelist,
-2 Unit 42, Group-IB, ThreatDown. No report was a duplicate source identity (the Securelist `/tr/`
-ValleyRAT URL has no English twin in the library). The 18 older `failed` imports are outside the batch
+2 Unit 42, Group-IB, ThreatDown. 11 of the 16 ESET reports re-import articles the library already held
+under their former welivesecurity.com addresses (see "Duplicate ESET articles"); the Securelist `/tr/`
+ValleyRAT URL has no English twin in the library. The 18 older `failed` imports are outside the batch
 and were not touched.
 
 Production was at `d606b61` (`tl-candidates-v81`) at the start and ends at merge commit `c3b227a`
 (PR #142: `tl-candidates-v82`, `tl-type-resolver-v33`, `tl-table-v28`, `tl-section-tree-v24`,
-`tl-ioc-source-scope-v10`, `tl-quality-v19`); backend and threat-library-worker share one image.
+`tl-ioc-source-scope-v10`, `tl-quality-v19`), then `88f69bd` (PR #144, #145:
+`tl-ioc-source-scope-v11`); backend and threat-library-worker share one image.
 
 ## Method
 
@@ -51,8 +53,36 @@ Dry-run deltas matched the offline replay exactly. 36282, 36288, 36291, 36302, 3
 with `--accept-membership-changes` and the preview fingerprint (each lost assertion is a corrected
 false positive); 36295 and 36308 applied without acceptance. No reviewed row or IOC link changed.
 
-**36278 was not refreshed:** its dry run listed the 24 MD5/SHA-256 rows extracted from the approved
-ESET linked pack as removed. That was a dry-run reporting error, since fixed: a refresh keeps them. The only gain (the config C2 URL) duplicates the approved IPv6 C2.
+36278 was refreshed after PR #144 / #145 were deployed: one candidate added (the configured C2 URL with
+an IPv6-literal host), none removed. The earlier dry run had listed the 24 linked-pack MD5/SHA-256 rows
+as removed; that was a reporting error only.
+
+## Second pass (PR #145)
+
+| Defect | Fix |
+|---|---|
+| ESET pack READMEs' "the blog post is available … at <url>" became a linked IOC | publication pointer is a reference (scope v11); a URL used elsewhere or defanged is kept |
+| Promotion refused URLs whose exact payload / stager / operator-site role the publisher states | promotable with corroboration; provider and negative policies still refuse. 5 of 21,072 production url/domain rows change |
+| A publisher that moves its blog creates second live reports | the stored address redirecting to exactly the fetched one is identity proof (`movedArticle.js`); `reconcile --verify-moved` for existing pairs |
+
+Promoted with corroboration: `auroraex.info/media/android.apk`, `auroraex.info/media/ios.ipa` (36297),
+`databox9714.com/ue/c/RTwQc3Cv` (36302), `github.com/anjsdgasdf/WordPress` (36305), the MythicRatatoskr
+C2 URL (36278). Still refused or left as context in 36302: two download-only URLs on the approved host and
+a decoy `favicon.ico` check.
+
+## Duplicate ESET articles
+
+Every former address redirects to the new one and the new page names itself canonical. The older report
+holds the AI entities and tags (the batch was analysed with the AI provider offline), so the older
+report is the primary wherever nothing is lost.
+
+| Batch ← older | State |
+|---|---|
+| 36273 ← 35782, 36303 ← 31387, 36312 ← 34393 | batch report superseded into the older one; no IOC link exists only on the batch report |
+| 36274 ← 35781, 36299 ← 30323, 36300 ← 2810, 36304 ← 30312, 36305 ← 30310, 36306 ← 34390, 36310 ← 34386 | both live. The batch report holds decisions (36304: 12 e-mail IOCs) the older one lacks, so only the batch report can be primary; that would hide the older report's tags and entities until the batch report has an AI analysis |
+| 36278 ← 31380 | both live; reconciliation refuses. 31380 approved SHA-1 `8ceb5f8b…f1629d68…`, which the publisher has since corrected to `…f1429d68…` (approved in 36278) |
+
+For 31387 the /20 hosting range was set to Context Only, the decision already made on 36303.
 
 ## Analyst decisions
 
@@ -68,26 +98,29 @@ ESET linked pack as removed. That was a dry-run reporting error, since fixed: a 
   tables that sit outside the IOC heading.
 - Linked packs: 12 ESET packs inspected and extracted (MATCHBOIL after fix H); multi-campaign
   folders correctly deselected their unattributable hash lists.
-- Promote refused (`promote_insufficient_evidence`): AuroraEx APK/IPA download paths (domain
-  approved), Webworm GitHub stager repository, ThreatDown ClickFix curl URLs.
 
 ## Final verified state (read-only, production)
 
-- 40/40 reports `ready/ready` with `finalized_at`; finalized total 1,129 → 1,169.
-- 1,282 approved rows → 1,279 IOC records (569 created, 710 reused); 60 Context Only; 0 ignored;
+- 40/40 reports `ready/ready` with `finalized_at`; 37 live, 3 superseded.
+- 1,287 approved rows → 1,284 IOC records (574 created, 710 reused); 60 Context Only; 0 ignored;
   0 pending actionable; 0 approved rows without an IOC link; 0 orphan links; 0 value mismatches.
 - 0 duplicate IOC records among new IOCs or against existing ones. 1,162 other new IOCs in the
   window are concurrent feed imports (URLhaus, MalwareBazaar, ThreatFox, USOM, CERT.PL, PhishTank).
-- Non-target report and candidate fingerprints identical to the start; finalize exceptions (7),
+- Outside the batch one candidate changed (31387, above). Measured after the first pass: non-target
+  report and candidate fingerprints identical to the start; finalize exceptions (7),
   manual memberships (35), source attributions (150,090), Published Feed items (2,871,248)
   unchanged.
-- Audit: 40 finalize, 40 Create IOCs, 49 approve and 28 Context Only events (MCP), 12 pack approvals,
+- Second pass audit: 5 promotions, 5 IOC creations, 1 Context Only, 3 supersessions, 1 refresh, 1 finalize.
+- First pass audit: 40 finalize, 40 Create IOCs, 49 approve and 28 Context Only events (MCP), 12 pack approvals,
   7 refresh completions carrying the guard decision, reason and fingerprint.
 
 ## Open items
 
 - AI provider offline: entity, relationship, ATT&CK and summary coverage is absent for all 40.
-- ESET pack READMEs' back-links to the article become `linked_source_ioc` URL candidates.
-- Narrative payload / stager URLs are blocked from promotion even with explicit publisher wording.
+- Seven duplicate pairs: once the batch reports have an AI analysis, run
+  `threat-library-source-identity.js reconcile --primary <batch> --secondary <older> --verify-moved
+  --accept-secondary-only --reason …` (dry run passes for all but 36310, which also needs
+  `--accept-decision 'ip|104.21.91.170'`).
+- 31380's superseded SHA-1 (IOC 3744399) is a publisher typo; removing it is an analyst decision.
 - Not extracted by design: hashes present only in link `href`s (Gorbag VirusTotal link,
   MATCHBOIL sample `B0393048…`), unbracketed `ipv6:port` forms.
