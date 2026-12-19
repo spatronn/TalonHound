@@ -25,8 +25,8 @@ Production was at `d606b61` (`tl-candidates-v81`) at the start and ends at merge
   acceptance).
 
 All 40 reports were analysed with the AI provider unreachable (`ECONNREFUSED 192.168.1.4:11434`):
-no summaries, entities, ATT&CK mappings or tags exist for them. Classification was deterministic
-plus analyst review.
+no summaries, entities, ATT&CK mappings or tags existed for them. Classification was deterministic
+plus analyst review. Seven were re-analysed on 2026-12-19 (see "Duplicate ESET articles").
 
 ## Code defects (PR #142)
 
@@ -76,11 +76,16 @@ Every former address redirects to the new one and the new page names itself cano
 holds the AI entities and tags (the batch was analysed with the AI provider offline), so the older
 report is the primary wherever nothing is lost.
 
-| Batch ← older | State |
+| Batch and older report | State |
 |---|---|
 | 36273 ← 35782, 36303 ← 31387, 36312 ← 34393 | batch report superseded into the older one; no IOC link exists only on the batch report |
-| 36274 ← 35781, 36299 ← 30323, 36300 ← 2810, 36304 ← 30312, 36305 ← 30310, 36306 ← 34390, 36310 ← 34386 | both live. The batch report holds decisions (36304: 12 e-mail IOCs) the older one lacks, so only the batch report can be primary; that would hide the older report's tags and entities until the batch report has an AI analysis |
+| 36274 → 35781, 36299 → 30323, 36300 → 2810, 36304 → 30312, 36305 → 30310, 36306 → 34390, 36310 → 34386 (batch report is primary) | older report superseded into the batch report, which holds decisions the older one lacks (36304: 12 e-mail IOCs). Done after the batch reports got an AI analysis, so tags and entities stay visible; no IOC link exists only on an older report |
 | 36278 ← 31380 | both live; reconciliation refuses. 31380 approved SHA-1 `8ceb5f8b…f1629d68…`, which the publisher has since corrected to `…f1429d68…` (approved in 36278) |
+
+The seven reruns used `threat-library-report-maintenance.js rerun-ai --reopen --reason …` (PR #147, deployed
+`84d3e6e`). No review decision or IOC link changed; one assessment did (36299, approved SHA-1, unknown →
+malicious). 36305 lost its AI capacity lease once and completed on the automatic retry. For 36310 the older
+report's approval of the shared Cloudflare address 104.21.91.170 yields to Context Only; its IOC record stays.
 
 For 31387 the /20 hosting range was set to Context Only, the decision already made on 36303.
 
@@ -101,7 +106,8 @@ For 31387 the /20 hosting range was set to Context Only, the decision already ma
 
 ## Final verified state (read-only, production)
 
-- 40/40 reports `ready/ready` with `finalized_at`; 37 live, 3 superseded.
+- 40/40 reports `ready/ready` with `finalized_at`; 37 live, 3 superseded; 7 older reports
+  superseded into batch reports.
 - 1,287 approved rows → 1,284 IOC records (574 created, 710 reused); 60 Context Only; 0 ignored;
   0 pending actionable; 0 approved rows without an IOC link; 0 orphan links; 0 value mismatches.
 - 0 duplicate IOC records among new IOCs or against existing ones. 1,162 other new IOCs in the
@@ -111,16 +117,13 @@ For 31387 the /20 hosting range was set to Context Only, the decision already ma
   manual memberships (35), source attributions (150,090), Published Feed items (2,871,248)
   unchanged.
 - Second pass audit: 5 promotions, 5 IOC creations, 1 Context Only, 3 supersessions, 1 refresh, 1 finalize.
+- Third pass audit: 7 reopen, 7 AI analyses completed (1 failed attempt), 7 finalize, 7 supersessions.
 - First pass audit: 40 finalize, 40 Create IOCs, 49 approve and 28 Context Only events (MCP), 12 pack approvals,
   7 refresh completions carrying the guard decision, reason and fingerprint.
 
 ## Open items
 
-- AI provider offline: entity, relationship, ATT&CK and summary coverage is absent for all 40.
-- Seven duplicate pairs: once the batch reports have an AI analysis, run
-  `threat-library-source-identity.js reconcile --primary <batch> --secondary <older> --verify-moved
-  --accept-secondary-only --reason …` (dry run passes for all but 36310, which also needs
-  `--accept-decision 'ip|104.21.91.170'`).
+- 30 live batch reports still have no AI summary, entities, ATT&CK mappings or tags; `rerun-ai` covers them.
 - 31380's superseded SHA-1 (IOC 3744399) is a publisher typo; removing it is an analyst decision.
 - Not extracted by design: hashes present only in link `href`s (Gorbag VirusTotal link,
   MATCHBOIL sample `B0393048…`), unbracketed `ipv6:port` forms.
