@@ -23,12 +23,18 @@
  *                       given, which reopens it first through the audited
  *                       reopen transition. It is never finalized again here.
  *
+ *   retry               Recover a failed or cancelled analysis exactly like the
+ *                       UI Retry: the same analysis run continues, so completed
+ *                       AI chunks are reused, and the run gets a fresh time
+ *                       ceiling. Any other report state is refused.
+ *
  *   node scripts/threat-library-report-maintenance.js dismiss-source --report <uuid> --source <uuid> [--apply] [--reason "..."]
  *   node scripts/threat-library-report-maintenance.js refresh-extraction --report <uuid> [--apply]
  *       [--accept-membership-changes --reason "..." [--preview-fingerprint <sha256 from a dry-run>]]
  *
  *   node scripts/threat-library-report-maintenance.js rerun-ai --report <uuid> [--apply]
  *       [--reopen --reason "..."] [--timeout-ms <n>]
+ *   node scripts/threat-library-report-maintenance.js retry --report <uuid> [--apply] [--timeout-ms <n>]
  *
  *                       The dry-run includes the membership guard verdict
  *                       (refreshMembershipGuard.js). A refresh whose diff is a
@@ -346,7 +352,7 @@ async function runMaintenanceJob(pool, report, mode, dispatch, timeoutMs) {
     if (!claimed) return { refused: 'analysis_already_running' };
     let jobRow = null;
     try {
-      if (mode === THREAT_LIBRARY_JOB_MODES.RERUN_AI) {
+      if (mode !== THREAT_LIBRARY_JOB_MODES.REFRESH_EXTRACTION) {
         const exclusive = await createExclusivePipelineJob(pool, { reportId: report.id, jobType: mode, requestedBy: null });
         // A concurrent request created the job first; it owns the report status.
         if (!exclusive.created) return { refused: 'analysis_already_running' };
@@ -419,11 +425,45 @@ async function rerunAi(pool, args) {
   };
 }
 
+/**
+ * What a retry request may do with this report. Pure.
+ * @param {object} report threat_reports row
+ * @returns {{ ok: true } | { ok: false, code: string, message?: string }}
+ */
+export function planRetry(report) {
+  if (report.superseded_by_report_id) return { ok: false, code: 'report_superseded' };
+  const gate = evaluateMaintenanceAction(report, THREAT_LIBRARY_JOB_MODES.RETRY);
+  return gate.ok ? { ok: true } : { ok: false, code: gate.code, message: gate.message };
+}
+
+async function retryAnalysis(pool, args) {
+  const report = await getReportByPublicId(pool, args.report);
+  if (!report) throw new Error(`report ${args.report} not found`);
+  const plan = planRetry(report);
+  if (!plan.ok) return { action: 'refused', code: plan.code, message: plan.message };
+  if (!args.apply) {
+    return { action: 'would_retry', analysis_status: report.analysis_status, failure_code: report.failure_code || null };
+  }
+  const mode = THREAT_LIBRARY_JOB_MODES.RETRY;
+  const run = await runMaintenanceJob(pool, report, mode, {
+    jobType: mode, sourceUrl: report.source_url || undefined, resumeAnalysis: true, newAnalysisRun: false
+  }, args.timeoutMs);
+  if (run.refused) return { action: 'refused', code: run.refused };
+  const after = await getReportByPublicId(pool, args.report);
+  return {
+    action: 'retried',
+    job_id: run.jobRow.public_id,
+    status: run.job.status,
+    error: run.job.error_message || null,
+    analysis_status: after.analysis_status
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi };
+  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi, retry: retryAnalysis };
   if (!args.report || !commands[args.command]) {
-    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai> --report <uuid> [--source <uuid>] [--apply]');
+    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai|retry> --report <uuid> [--source <uuid>] [--apply]');
     process.exit(2);
   }
   const pool = new pg.Pool(connectionConfig(!args.apply));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dismissPreconditions, parseArgs, planRerunAi, refreshMembershipPolicyFromArgs } from '../../scripts/threat-library-report-maintenance.js';
+import { dismissPreconditions, parseArgs, planRerunAi, planRetry, refreshMembershipPolicyFromArgs } from '../../scripts/threat-library-report-maintenance.js';
 
 const pending = {
   report_id: 18651,
@@ -60,4 +60,15 @@ test('rerun-ai: a finalized report needs --reopen with a reason; a superseded on
   assert.deepEqual(planRerunAi(finalized, args('--reopen', ...reason)), { ok: true, reopen: true });
   assert.equal(planRerunAi({ ...inReview, superseded_by_report_id: 5 }, args()).code, 'report_superseded');
   assert.equal(planRerunAi({ ...inReview, analysis_status: 'failed' }, args('--reopen', ...reason)).code, 'rerun_ai_not_allowed');
+});
+
+test('retry: only a failed or cancelled, live report is recovered', () => {
+  const report = (analysis_status, extra = {}) => ({ analysis_status, source_type: 'url', ...extra });
+  assert.deepEqual(planRetry(report('failed')), { ok: true });
+  assert.deepEqual(planRetry(report('cancelled')), { ok: true });
+  for (const status of ['ready', 'review_required', 'analyzing', 'pending']) {
+    assert.equal(planRetry(report(status)).code, 'retry_not_applicable', status);
+  }
+  assert.equal(planRetry(report('failed', { superseded_by_report_id: 5 })).code, 'report_superseded');
+  assert.equal(planRetry(report('failed', { source_type: 'thib' })).code, 'thib_not_reanalyzable');
 });
