@@ -16,9 +16,19 @@
  *                       candidate identities, Indicators, entity links,
  *                       summary. Analyst state is kept by the refresh itself.
  *
+ *   rerun-ai            Queue a Re-run AI analysis exactly like the UI action
+ *                       (new analysis run; analyst decisions are kept) and wait
+ *                       for its result. The report must be in review: a
+ *                       finalized one is refused unless --reopen --reason is
+ *                       given, which reopens it first through the audited
+ *                       reopen transition. It is never finalized again here.
+ *
  *   node scripts/threat-library-report-maintenance.js dismiss-source --report <uuid> --source <uuid> [--apply] [--reason "..."]
  *   node scripts/threat-library-report-maintenance.js refresh-extraction --report <uuid> [--apply]
  *       [--accept-membership-changes --reason "..." [--preview-fingerprint <sha256 from a dry-run>]]
+ *
+ *   node scripts/threat-library-report-maintenance.js rerun-ai --report <uuid> [--apply]
+ *       [--reopen --reason "..."] [--timeout-ms <n>]
  *
  *                       The dry-run includes the membership guard verdict
  *                       (refreshMembershipGuard.js). A refresh whose diff is a
@@ -42,6 +52,9 @@ import {
   updateJob
 } from '../lib/threatLibrary/store.js';
 import { getIocSourceByPublicId, transitionSource } from '../lib/threatLibrary/iocSources/store.js';
+import { reopenReport } from '../lib/threatLibrary/reviewService.js';
+import { isFinalizedReport } from '../lib/threatLibrary/reportLifecycleLock.js';
+import { OVERRIDE_REASON_MIN_LENGTH } from '../lib/threatLibrary/finalizeGuard.js';
 import { canDismiss } from '../lib/threatLibrary/iocSources/sourceState.js';
 import {
   evaluateMaintenanceAction,
@@ -95,6 +108,7 @@ export function parseArgs(argv) {
     reason: opt('reason') || 'Not an IOC dataset: ordinary site link (automatic IOC Source discovery retired)',
     explicitReason: opt('reason'),
     previewFingerprint: opt('preview-fingerprint'),
+    reopen: rest.includes('--reopen'),
     acceptMembershipChanges: rest.includes('--accept-membership-changes'),
     timeoutMs: Number(opt('timeout-ms') || 600_000)
   };
@@ -302,13 +316,24 @@ async function refreshExtraction(pool, args) {
     : null;
   if (!args.apply) return { action: 'would_refresh', plan };
 
-  // Same sequence as POST /reports/:id/refresh-extraction (acceptMaintenanceJob).
+  const dispatch = { jobType: mode, ...(dispatchPolicy ? { membershipPolicy: dispatchPolicy } : {}) };
+  const run = await runMaintenanceJob(pool, report, mode, dispatch, args.timeoutMs);
+  if (run.refused) return { action: 'refused', code: run.refused };
+  const { jobRow, job } = run;
+  return { action: 'refreshed', job_id: jobRow.public_id, status: job.status, refresh: job.progress?.refresh || null, error: job.error_message || null, plan };
+}
+
+/**
+ * Claim the report, queue one job, dispatch it to the Threat Library worker and
+ * wait: the sequence of the UI maintenance routes (acceptMaintenanceJob).
+ */
+async function runMaintenanceJob(pool, report, mode, dispatch, timeoutMs) {
   await import('../lib/ensure-redis-password.js');
   const { default: IORedis } = await import('ioredis');
   const { Queue } = await import('bullmq');
   const { getRedisUrl } = await import('../lib/redis-url.js');
   const { getThreatLibraryQueueName } = await import('../lib/threatLibrary/queueConfig.js');
-  const { dispatchQueuedThreatLibraryAnalyses, enqueueClaimedThreatLibraryJob } = await import('../lib/threatLibrary/analysisConcurrency.js');
+  const { createExclusivePipelineJob, dispatchQueuedThreatLibraryAnalyses, enqueueClaimedThreatLibraryJob } = await import('../lib/threatLibrary/analysisConcurrency.js');
   const redis = new IORedis(getRedisUrl(), { maxRetriesPerRequest: null });
   const queue = new Queue(getThreatLibraryQueueName(), { connection: redis });
   const restoreStatus = { analysis_status: report.analysis_status, import_status: report.import_status };
@@ -318,36 +343,92 @@ async function refreshExtraction(pool, args) {
       allowedStatuses: MAINTENANCE_ALLOWED_STATUSES[mode],
       analysisProgress: progress
     });
-    if (!claimed) return { action: 'refused', code: 'analysis_already_running' };
+    if (!claimed) return { refused: 'analysis_already_running' };
     let jobRow = null;
     try {
-      jobRow = await createJob(pool, { reportId: report.id, jobType: mode, requestedBy: null });
-      await updateJob(pool, jobRow.id, { status: 'queued', stage: 'queued', progress: { ...progress, dispatch: { jobType: mode, restoreStatus, ...(dispatchPolicy ? { membershipPolicy: dispatchPolicy } : {}) } } });
+      if (mode === THREAT_LIBRARY_JOB_MODES.RERUN_AI) {
+        const exclusive = await createExclusivePipelineJob(pool, { reportId: report.id, jobType: mode, requestedBy: null });
+        // A concurrent request created the job first; it owns the report status.
+        if (!exclusive.created) return { refused: 'analysis_already_running' };
+        jobRow = exclusive.job;
+      } else {
+        jobRow = await createJob(pool, { reportId: report.id, jobType: mode, requestedBy: null });
+      }
+      await updateJob(pool, jobRow.id, { status: 'queued', stage: 'queued', progress: { ...progress, dispatch: { ...dispatch, restoreStatus } } });
       await dispatchQueuedThreatLibraryAnalyses(pool, { enqueue: (job) => enqueueClaimedThreatLibraryJob(queue, job) });
     } catch (err) {
       if (jobRow) await updateJob(pool, jobRow.id, { status: 'failed', stage: 'queued', error_message: 'dispatch_failed' }).catch(() => {});
       await restoreReportStatus(pool, report.id, restoreStatus, report.analysis_progress || {}).catch(() => {});
       throw err;
     }
-    const job = await waitForJob(pool, jobRow.id, args.timeoutMs);
-    return { action: 'refreshed', job_id: jobRow.public_id, status: job.status, refresh: job.progress?.refresh || null, error: job.error_message || null, plan };
+    return { jobRow, job: await waitForJob(pool, jobRow.id, timeoutMs) };
   } finally {
     await queue.close().catch(() => {});
     redis.disconnect();
   }
 }
 
+/**
+ * What a rerun-ai request may do with this report. Pure.
+ * @param {object} report threat_reports row
+ * @param {{ reopen?: boolean, explicitReason?: string|null }} args
+ * @returns {{ ok: true, reopen: boolean } | { ok: false, code: string, message?: string }}
+ */
+export function planRerunAi(report, args) {
+  if (report.superseded_by_report_id) return { ok: false, code: 'report_superseded' };
+  if (isFinalizedReport(report) && report.source_type !== 'thib' && args.reopen) {
+    return String(args.explicitReason || '').trim().length >= OVERRIDE_REASON_MIN_LENGTH
+      ? { ok: true, reopen: true }
+      : { ok: false, code: 'reopen_reason_required' };
+  }
+  const gate = evaluateMaintenanceAction(report, THREAT_LIBRARY_JOB_MODES.RERUN_AI);
+  return gate.ok ? { ok: true, reopen: false } : { ok: false, code: gate.code, message: gate.message };
+}
+
+async function rerunAi(pool, args) {
+  let report = await getReportByPublicId(pool, args.report);
+  if (!report) throw new Error(`report ${args.report} not found`);
+  const plan = planRerunAi(report, args);
+  if (!plan.ok) return { action: 'refused', code: plan.code, message: plan.message };
+  if (!args.apply) return { action: 'would_rerun_ai', reopen: plan.reopen, analysis_status: report.analysis_status };
+  if (plan.reopen) {
+    const service = createAuditLogService(pool);
+    const reopened = await reopenReport(pool, report.id, {
+      reason: args.explicitReason,
+      audit: {
+        auditLogInTransaction: (client, event) =>
+          service.auditLogInTransaction(client, { ...event, ...MAINTENANCE_ACTOR, source: 'maintenance_script' })
+      }
+    });
+    if (!reopened.ok) return { action: 'refused', code: reopened.code, message: reopened.error };
+    report = await getReportByPublicId(pool, args.report);
+  }
+  const mode = THREAT_LIBRARY_JOB_MODES.RERUN_AI;
+  const run = await runMaintenanceJob(pool, report, mode, {
+    jobType: mode, sourceUrl: report.source_url || undefined, resumeAnalysis: true, newAnalysisRun: true
+  }, args.timeoutMs);
+  if (run.refused) return { action: 'refused', code: run.refused, reopened: plan.reopen };
+  const after = await getReportByPublicId(pool, args.report);
+  return {
+    action: 'ai_rerun',
+    reopened: plan.reopen,
+    job_id: run.jobRow.public_id,
+    status: run.job.status,
+    error: run.job.error_message || null,
+    analysis_status: after.analysis_status
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (!args.report || !['dismiss-source', 'refresh-extraction'].includes(args.command)) {
-    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction> --report <uuid> [--source <uuid>] [--apply]');
+  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi };
+  if (!args.report || !commands[args.command]) {
+    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai> --report <uuid> [--source <uuid>] [--apply]');
     process.exit(2);
   }
   const pool = new pg.Pool(connectionConfig(!args.apply));
   try {
-    const result = args.command === 'dismiss-source'
-      ? await dismissSource(pool, args)
-      : await refreshExtraction(pool, args);
+    const result = await commands[args.command](pool, args);
     console.log(JSON.stringify({ mode: args.apply ? 'apply' : 'dry-run', command: args.command, report: args.report, ...result }, null, 2));
   } finally {
     await pool.end();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dismissPreconditions, parseArgs, refreshMembershipPolicyFromArgs } from '../../scripts/threat-library-report-maintenance.js';
+import { dismissPreconditions, parseArgs, planRerunAi, refreshMembershipPolicyFromArgs } from '../../scripts/threat-library-report-maintenance.js';
 
 const pending = {
   report_id: 18651,
@@ -46,4 +46,18 @@ test('refresh membership policy: protect unless --accept-membership-changes with
   assert.equal(accepted.policy.mode, 'accept');
   assert.equal(accepted.policy.reason, 'Parser fix reviewed in preview');
   assert.equal(accepted.policy.requested_by, 'system:threat-library-maintenance');
+});
+
+test('rerun-ai: a finalized report needs --reopen with a reason; a superseded one is refused', () => {
+  const args = (...extra) => parseArgs(['rerun-ai', '--report', 'r', ...extra]);
+  const finalized = { analysis_status: 'ready', import_status: 'ready', source_type: 'url' };
+  const inReview = { analysis_status: 'review_required', import_status: 'review_required', source_type: 'url' };
+  const reason = ['--reason', 'AI provider was offline at import'];
+  assert.deepEqual(planRerunAi(inReview, args()), { ok: true, reopen: false });
+  assert.equal(planRerunAi(finalized, args(...reason)).code, 'rerun_ai_not_allowed');
+  assert.equal(planRerunAi(finalized, args('--reopen')).code, 'reopen_reason_required');
+  assert.equal(planRerunAi(finalized, args('--reopen', '--reason', 'short')).code, 'reopen_reason_required');
+  assert.deepEqual(planRerunAi(finalized, args('--reopen', ...reason)), { ok: true, reopen: true });
+  assert.equal(planRerunAi({ ...inReview, superseded_by_report_id: 5 }, args()).code, 'report_superseded');
+  assert.equal(planRerunAi({ ...inReview, analysis_status: 'failed' }, args('--reopen', ...reason)).code, 'rerun_ai_not_allowed');
 });
