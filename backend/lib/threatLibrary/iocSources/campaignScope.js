@@ -30,7 +30,10 @@ import { canonicalizeReportUrl } from '../importIdentity.js';
 // v10: a repository-root pointer's candidate folder is corroborated by a README
 // that cites the same article on the publisher's former host (same long URL
 // slug) under the report's own title (ESET welivesecurity.com → eset.com/blog).
-export const IOC_SOURCE_SCOPE_VERSION = 'tl-ioc-source-scope-v10';
+// v11: the link a README gives to the publication it belongs to ("The blog post
+// is available on <blog> at <url>") is a reference, not an indicator, also when
+// it names another host or only the blog's front page.
+export const IOC_SOURCE_SCOPE_VERSION = 'tl-ioc-source-scope-v11';
 
 /**
  * Section headings that never hold indicators. Antivirus detection-name lists
@@ -378,6 +381,44 @@ export function isPublisherReferenceCandidate(c, report = {}) {
     reportHost = '';
   }
   return Boolean(reportHost) && (host === reportHost || host.endsWith(`.${reportHost}`));
+}
+
+/**
+ * "The blog post on <X> is available on <blog> at <url>": the sentence names a
+ * publication and says where to read it, with the URL right after at / on / here.
+ */
+const PUBLICATION_POINTER_RE =
+  /\b(?:blog\s?posts?|articles?|reports?|write-?ups?|white\s?papers?|publications?|research|analysis)\b[^|]{0,240}?\b(?:available|published|found|read)\b[^|.]{0,80}?\b(?:at|on|here)\s*:?\s+(https?:\/\/[^\s<>"'`[\]|]+)/gi;
+
+function referenceUrlKey(url) {
+  return String(url || '').replace(/[.,;:)]+$/, '').replace(/\/+$/, '').toLowerCase();
+}
+
+/**
+ * URLs a README uses only to point at its own publication. A URL that also
+ * occurs anywhere else in the file (an IOC table, a listing) is not returned,
+ * and a defanged URL never matches: publishers do not defang their own links.
+ * @param {string} body README source text
+ * @returns {Set<string>} keys comparable with isReadmePublicationLink
+ */
+export function readmePublicationLinks(body) {
+  const text = String(body || '').replace(/\s+/g, ' ');
+  const pointed = new Map();
+  for (const m of text.matchAll(PUBLICATION_POINTER_RE)) {
+    const k = referenceUrlKey(m[1]);
+    pointed.set(k, (pointed.get(k) || 0) + 1);
+  }
+  const total = new Map();
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"'`[\]|]+/gi)) {
+    const k = referenceUrlKey(m[0]);
+    total.set(k, (total.get(k) || 0) + 1);
+  }
+  return new Set([...pointed].filter(([k, n]) => total.get(k) === n).map(([k]) => k));
+}
+
+/** @param {{ candidate_type: string, normalized_value: string }} c @param {Set<string>} links */
+export function isReadmePublicationLink(c, links) {
+  return Boolean(links?.size) && String(c?.candidate_type || '') === 'url' && links.has(referenceUrlKey(c.normalized_value));
 }
 
 /** File names that are a folder's README (campaign description + IOC tables). */

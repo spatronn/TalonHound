@@ -214,7 +214,7 @@ test('G: a narrative sentence with a count is still a topic label boundary', () 
 
 test('H: a repository-root pack is corroborated by a README citing the article on the publisher\'s former host (36299)', async () => {
   const { resolveGitHubCampaignFolder, IOC_SOURCE_SCOPE_VERSION } = await import('./iocSources/campaignScope.js');
-  assert.equal(IOC_SOURCE_SCOPE_VERSION, 'tl-ioc-source-scope-v10');
+  assert.equal(IOC_SOURCE_SCOPE_VERSION, 'tl-ioc-source-scope-v11');
   const readme = (title, url) => `== ${title} – Indicators of Compromise\n\nThe blog post on ${title} is available\non WeLiveSecurity at\n${url}\n`;
   const io = (body) => ({
     listDir: async (p) => (p === '' ? [{ name: 'UAC-0099', type: 'dir', path: 'UAC-0099' }, { name: 'gamaredon', type: 'dir', path: 'gamaredon' }]

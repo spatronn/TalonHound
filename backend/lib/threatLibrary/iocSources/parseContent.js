@@ -12,6 +12,8 @@ import { guessTypeFromUrl } from './sourceType.js';
 import {
   asciidocToCanonicalDocument,
   isPublisherReferenceCandidate,
+  isReadmePublicationLink,
+  readmePublicationLinks,
   isReadmePath,
   markdownToCanonicalDocument,
   selectCampaignScope
@@ -381,11 +383,12 @@ export async function parseIocSourceContent(input) {
     extractDoc = { ...document, blocks: tableBlocks };
   }
 
+  const publicationLinks = isReadmePath(input.path || input.url || '') ? readmePublicationLinks(input.body) : new Set();
   const candidates = candidatesFromDocument(extractDoc, {
     sourcePublicId: input.sourcePublicId,
     filePath: input.path,
     reportIndicatorScope: format === 'pdf'
-  }).filter((c) => !isPublisherReferenceCandidate(c, input.reportScope || {}));
+  }).filter((c) => !isPublisherReferenceCandidate(c, input.reportScope || {}) && !isReadmePublicationLink(c, publicationLinks));
 
   return {
     ok: true,

@@ -2,7 +2,8 @@
 /**
  * Threat Library source identity operations (logical article identity,
  * migration 056). Runs inside the backend container (reads retained fetch
- * artifacts from the Threat Library storage volume; never fetches).
+ * artifacts from the Threat Library storage volume; only reconcile
+ * --verify-moved uses the network).
  *
  *   audit       READ-ONLY duplicate inventory. Recomputes every active URL
  *               report's identity from its retained url_fetch artifact
@@ -28,7 +29,11 @@
  *   node scripts/threat-library-source-identity.js audit [--out <file.json>]
  *   node scripts/threat-library-source-identity.js backfill [--apply]
  *   node scripts/threat-library-source-identity.js reconcile --primary <uuid> --secondary <uuid> [--apply]
- *       [--accept-secondary-only] [--accept-decision '<type>|<value>' ...] --reason "<why, >= 12 chars>"
+ *       [--verify-moved] [--accept-secondary-only] [--accept-decision '<type>|<value>' ...] --reason "<why, >= 12 chars>"
+ *
+ *               --verify-moved requests the two stored addresses once and counts a
+ *               publisher redirect from one to the other as identity proof
+ *               (movedArticle.js). The only option that uses the network.
  *
  *               Acceptances (reportSupersession.js) cover only pending unlinked
  *               context rows, entity-entity relationships and individually
@@ -58,6 +63,7 @@ function parseArgs(argv) {
   return {
     command,
     apply: rest.includes('--apply'),
+    verifyMoved: rest.includes('--verify-moved'),
     out: opt('out'),
     primary: opt('primary'),
     secondary: opt('secondary'),
@@ -291,6 +297,7 @@ async function reconcile(pool, args) {
     actor: null,
     auditLogInTransaction: auditService.auditLogInTransaction,
     dryRun: !args.apply,
+    verifyMoved: args.verifyMoved,
     accept: {
       reason: args.reason,
       secondaryOnlyContext: args.acceptSecondaryOnly,

@@ -872,3 +872,50 @@ test('acceptances never cover IOC links, IOC-naming relationships or conflicts w
     await cleanupSeeded(tag);
   }
 });
+
+// --- Article moved to another host (redirect proof, movedArticle.js) ---------------
+
+test('moved article: the new address supersedes into the stored report only when the old one redirects to it', opts, async () => {
+  const tag = marker();
+  const slug = 'actor-x-new-burrowing-techniques';
+  const oldUrl = `https://old-${hostFor(tag)}/en/research/${slug}/`;
+  const newUrl = `https://new-${hostFor(tag)}/blog/${slug}/`;
+  const fetchUrl = (target) => ({ fetchUrl: async (url) => ({ finalUrl: url === oldUrl ? target : url }) });
+  const gate = async (reportId, deps) => claimReportSourceIdentity(pool, await reportRow(reportId), { url: newUrl, finalUrl: newUrl, bodyText: null }, deps);
+  try {
+    const first = await importUrl(tag, oldUrl);
+    await fetched(first.report.id, { url: oldUrl, finalUrl: oldUrl });
+    const second = await importUrl(tag, newUrl);
+    assert.notEqual(Number(second.report.id), Number(first.report.id));
+    assert.equal((await gate(second.report.id, fetchUrl(oldUrl))).outcome, 'claimed', 'the same slug alone is not identity');
+    const res = await gate(second.report.id, fetchUrl(newUrl));
+    assert.equal(res.outcome, 'duplicate');
+    assert.equal(Number(res.primary.id), Number(first.report.id));
+  } finally {
+    await cleanup(tag);
+  }
+});
+
+test('moved article: reconciling two analysed reports needs --verify-moved and a real redirect', opts, async () => {
+  const tag = marker();
+  const slug = 'actor-x-new-burrowing-techniques';
+  const oldUrl = `https://old-${hostFor(tag)}/en/research/${slug}/`;
+  const newUrl = `https://new-${hostFor(tag)}/blog/${slug}/`;
+  const rows = [{ type: 'ip', value: '203.0.113.77', status: 'approved', ioc: 970000301 }];
+  const redirect = { readArtifact: async () => Buffer.from(page()), fetchUrl: async (url) => ({ finalUrl: url === oldUrl ? newUrl : url }) };
+  const noRedirect = { ...redirect, fetchUrl: async (url) => ({ finalUrl: url }) };
+  try {
+    const older = await seedReport(tag, { url: oldUrl, finalUrl: oldUrl, rows });
+    const newer = await seedReport(tag, { url: newUrl, finalUrl: newUrl, rows });
+    for (const extra of [{ deps: redirect }, { deps: noRedirect, verifyMoved: true }]) {
+      const blocked = await reconcileWith(newer, older, '', null, { dryRun: true, ...extra });
+      assert.deepEqual(blocked.plan.blockers, ['no_shared_source_identity']);
+    }
+    const before = await snapshot(older.id);
+    const res = await reconcileWith(newer, older, '', null, { deps: redirect, verifyMoved: true });
+    assert.equal(res.status, 'reconciled', JSON.stringify(res.plan?.blockers));
+    assert.deepEqual(await snapshot(older.id), before, 'nothing of the superseded report changes');
+  } finally {
+    await cleanupSeeded(tag);
+  }
+});
