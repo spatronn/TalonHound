@@ -26,7 +26,8 @@ Production was at `d606b61` (`tl-candidates-v81`) at the start and ends at merge
 
 All 40 reports were analysed with the AI provider unreachable (`ECONNREFUSED 192.168.1.4:11434`):
 no summaries, entities, ATT&CK mappings or tags existed for them. Classification was deterministic
-plus analyst review. Seven were re-analysed on 2026-12-19 (see "Duplicate ESET articles").
+plus analyst review. All 37 live reports were re-analysed on 2026-12-19: seven for the duplicate
+reconciliation (see "Duplicate ESET articles"), then the other 30 (see "AI rerun of the remaining 30").
 
 ## Code defects (PR #142)
 
@@ -89,6 +90,20 @@ report's approval of the shared Cloudflare address 104.21.91.170 yields to Conte
 
 For 31387 the /20 hosting range was set to Context Only, the decision already made on 36303.
 
+## AI rerun of the remaining 30
+
+Same `rerun-ai` command, provider at `192.168.1.3:11434`. All 30 have a summary and are finalized again.
+
+- 27 completed on the first attempt. 36309 lost its AI capacity lease and completed on a second run.
+- 36287 and 36289 hit the 30-minute total analysis ceiling. The provider serves one request at a time
+  (`max_concurrent_ai_requests` 1), so two reports running side by side spend part of their own budget waiting
+  for each other. They were resumed one at a time with the new `retry` command (PR #149, deployed `b67ba0c`),
+  which keeps completed AI chunks. The ceiling was not changed. Run large reports one at a time.
+- No candidate row was added or removed and the decision and IOC-link totals are unchanged. In the 28 reports
+  compared row by row, 17 approved rows went from unknown to malicious (36276: 2, 36278: 3, 36284: 1, 36288: 8,
+  36291: 1, 36297: 1, 36307: 1) and four Context Only-assessed rows of 36275 now match IOCs that OTX had imported.
+  36287 and 36289 were checked by totals and by reading their reviewed rows, not against the earlier snapshot.
+
 ## Analyst decisions
 
 - Context Only: Sogou's official back-end endpoint (36274); shared services in detection rows
@@ -118,12 +133,16 @@ For 31387 the /20 hosting range was set to Context Only, the decision already ma
   unchanged.
 - Second pass audit: 5 promotions, 5 IOC creations, 1 Context Only, 3 supersessions, 1 refresh, 1 finalize.
 - Third pass audit: 7 reopen, 7 AI analyses completed (1 failed attempt), 7 finalize, 7 supersessions.
+- Fourth pass (AI rerun), verified 2026-12-24: 40/40 finalized, 37 live reports with a summary, 2,723 candidate rows,
+  1,287 approved rows → 1,284 IOC records, 0 value mismatches, 0 active jobs.
 - First pass audit: 40 finalize, 40 Create IOCs, 49 approve and 28 Context Only events (MCP), 12 pack approvals,
   7 refresh completions carrying the guard decision, reason and fingerprint.
 
 ## Open items
 
-- 30 live batch reports still have no AI summary, entities, ATT&CK mappings or tags; `rerun-ai` covers them.
+- Three victim hospital hosts named in 36289 (`redcap.shepherd.org`, `redcap.bmhcc.org`,
+  `redcapwap.archildrens.org`; IOCs 4001437, 4001438, 4001436) are active high-confidence IOCs from an OTX
+  pulse about the same article. This batch did not create them; retiring them is an analyst decision.
 - 31380's superseded SHA-1 (IOC 3744399) is a publisher typo; removing it is an analyst decision.
 - Not extracted by design: hashes present only in link `href`s (Gorbag VirusTotal link,
   MATCHBOIL sample `B0393048…`), unbracketed `ipv6:port` forms.
