@@ -138,11 +138,19 @@ Same `rerun-ai` command, provider at `192.168.1.3:11434`. All 30 have a summary 
 - First pass audit: 40 finalize, 40 Create IOCs, 49 approve and 28 Context Only events (MCP), 12 pack approvals,
   7 refresh completions carrying the guard decision, reason and fingerprint.
 
+## IOC suppressions (2026-12-24, analyst decision)
+
+Suppressed from the UI (global, no expiry, reversible; the records and their history stay):
+
+- IOC 3744399, SHA-1 `8ceb5f8bcdf4995b7164996f1629d682613bb17b`: ESET typo, this hash only. Its row on 31380 is now
+  Context Only. The corrected `…f1429d68…` (IOC 3696644) stays active.
+- IOCs 4001437 `redcap.shepherd.org`, 4001438 `redcap.bmhcc.org`, 4001436 `redcapwap.archildrens.org`: victim
+  hospital hosts named in 36289, imported from an OTX pulse as high-confidence indicators.
+
 ## Open items
 
-- Three victim hospital hosts named in 36289 (`redcap.shepherd.org`, `redcap.bmhcc.org`,
-  `redcapwap.archildrens.org`; IOCs 4001437, 4001438, 4001436) are active high-confidence IOCs from an OTX
-  pulse about the same article. This batch did not create them; retiring them is an analyst decision.
-- 31380's superseded SHA-1 (IOC 3744399) is a publisher typo; removing it is an analyst decision.
+- 36278 and 31380 (same ESET article) stay separate. After the SHA-1 clean-up the reconcile dry run still reports
+  63 rows that are Context Only on 31380 but undecided on 36278, an IOC match that exists only on 31380, and a linked
+  GitHub pack whose content differs between the two reports. No acceptance option covers the last two.
 - Not extracted by design: hashes present only in link `href`s (Gorbag VirusTotal link,
   MATCHBOIL sample `B0393048…`), unbracketed `ipv6:port` forms.
