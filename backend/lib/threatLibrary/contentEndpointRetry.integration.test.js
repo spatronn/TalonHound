@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createJob, createThreatReport } from './store.js';
 import { runAnalysisPipeline } from './pipeline.js';
-import { ingestUrlToCanonicalDocument } from './urlIngest.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ARTICLE = JSON.parse(fs.readFileSync(path.join(here, 'extract', 'fixtures', 'content-endpoint-article.json'), 'utf8'));
@@ -57,11 +56,11 @@ test('a failed JavaScript-shell import is recovered in place by Retry', opts, as
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://cert.gov.ua:${server.address().port}/article/${articleId}`;
   const deps = {
-    ingestUrl: (u) => ingestUrlToCanonicalDocument(u, {
+    urlIngest: {
       timeoutMs: 5000,
       fetchDeps: { lookup: async () => [{ address: '127.0.0.1', family: 4 }], isForbiddenAddress: () => false },
       contentEndpoint: { sleep: async () => {} }
-    }),
+    },
     analyzeThreatDocument: async () => { throw Object.assign(new Error('schema'), { code: 'ai_output_schema_error' }); }
   };
   const load = async (id) => (await pool.query('SELECT * FROM threat_reports WHERE id = $1', [id])).rows[0];

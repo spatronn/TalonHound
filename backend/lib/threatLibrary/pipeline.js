@@ -83,7 +83,7 @@ const log = createServiceLogger('threat-library');
  *   then stops without writing report state (the worker requeues or yields).
  *   ctx.fence: every write of the run is ownership-fenced (jobFence.js) — a
  *   worker that lost the job can no longer commit anything.
- * @param {{ analyzeThreatDocument?: Function, ingestUrl?: Function, inferenceScheduler?: object|null, transport?: Function }} [deps] provider seam (tests)
+ * @param {{ analyzeThreatDocument?: Function, urlIngest?: object, inferenceScheduler?: object|null, transport?: Function }} [deps] provider seam (tests)
  */
 export async function runAnalysisPipeline(pool, ctx, deps = {}) {
   if (ctx?.jobType === THREAT_LIBRARY_JOB_MODES.REFRESH_EXTRACTION) {
@@ -189,7 +189,7 @@ export async function runAnalysisPipeline(pool, ctx, deps = {}) {
         } else {
           await setStage('fetching');
           log.info('report import started', { reportId: report.id, sourceType: 'url' });
-          const fetched = await (deps.ingestUrl || ingestUrlToCanonicalDocument)(ctx.sourceUrl || report.source_url);
+          const fetched = await ingestUrlToCanonicalDocument(ctx.sourceUrl || report.source_url, deps.urlIngest);
           document = fetched.document;
           sourceHtml = fetched.bodyText || null;
           let stored = null;
