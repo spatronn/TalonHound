@@ -65,7 +65,7 @@ test('a failed JavaScript-shell import is recovered in place by Retry', opts, as
   };
   const load = async (id) => (await pool.query('SELECT * FROM threat_reports WHERE id = $1', [id])).rows[0];
 
-  const created = await createThreatReport(pool, { title: url, source_type: 'url', source_url: url, source_url_canonical: url, tlp: 'amber', tlp_source: 'analyst' });
+  const created = await createThreatReport(pool, { title: url, source_type: 'url', source_url: url, source_url_canonical: url, tlp: 'amber', tlp_source: 'manual' });
   try {
     const before = await load(created.id);
     const first = await createJob(pool, { reportId: created.id, jobType: 'analyze' });
