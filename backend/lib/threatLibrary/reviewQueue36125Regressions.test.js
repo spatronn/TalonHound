@@ -28,7 +28,7 @@ import { TABLE_SEMANTICS_VERSION } from './tableSemantics.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';
 
 test('review queue 36125 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v83');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v84');
   assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v29');
 });
 

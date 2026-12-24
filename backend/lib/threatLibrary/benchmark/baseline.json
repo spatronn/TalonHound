@@ -1,6 +1,6 @@
 {
   "versions": {
-    "candidates": "tl-candidates-v83",
+    "candidates": "tl-candidates-v84",
     "zones": "tl-zones-v20",
     "tables": "tl-table-v29",
     "type_resolver": "tl-type-resolver-v34",
@@ -10,11 +10,11 @@
     "metrics": "tl-benchmark-metrics-v2"
   },
   "aggregate": {
-    "cases": 121,
-    "cases_exact": 119,
+    "cases": 122,
+    "cases_exact": 120,
     "indicators": {
-      "expected": 1670,
-      "tp": 1668,
+      "expected": 1680,
+      "tp": 1678,
       "fp": 0,
       "fn": 2,
       "fn_not_extracted": 0,
@@ -28,7 +28,7 @@
     "candidate_extraction_recall": 0.9994,
     "context_only_accuracy": 1,
     "legitimate_exclusion_accuracy": 1,
-    "assertion_accuracy": 0.9715,
+    "assertion_accuracy": 0.9718,
     "section_accuracy": 1,
     "non_indicators_promoted": 0,
     "ai_dependent_entries": 15,
@@ -38,7 +38,7 @@
       "warning": 3,
       "info": 37,
       "cases_flagged": 3,
-      "exact_cases": 119,
+      "exact_cases": 120,
       "exact_cases_flagged": 3,
       "failing_cases": 2,
       "failing_cases_flagged": 0
@@ -2681,6 +2681,31 @@
       "sections_checked": 2,
       "assertions_correct": 11,
       "assertions_checked": 11,
+      "warning_codes": []
+    },
+    "slavic-ioc-headings": {
+      "members": [
+        "domain:evil-portal.top",
+        "domain:update.evil-portal.top",
+        "ip:198.51.100.24",
+        "ip:203.0.113.61",
+        "md5:0cc175b9c0f1b6a831c399e269772661",
+        "md5:92eb5ffee6ae2fec3ad71c777531578f",
+        "sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+        "sha256:fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+        "url:https://update.evil-portal.top/files/update.exe",
+        "url:ws://203.0.113.61:8080/api/v1/remote"
+      ],
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "fn_not_extracted": 0,
+      "fn_mistyped": 0,
+      "fn_not_member": 0,
+      "sections_correct": 1,
+      "sections_checked": 1,
+      "assertions_correct": 10,
+      "assertions_checked": 10,
       "warning_codes": []
     },
     "layout/html_flat/table": {

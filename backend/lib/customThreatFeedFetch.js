@@ -39,9 +39,9 @@ async function readLimitedBody(res, maxBytes) {
   return { bodyText: body.toString('utf-8'), bodyBuffer: body, fetchedBytes };
 }
 
-function buildHopHeaders(authHeaders, previousUrl, nextUrl, isFirstHop) {
+function buildHopHeaders(authHeaders, previousUrl, nextUrl, isFirstHop, accept = BASE_ACCEPT) {
   const headers = {
-    Accept: BASE_ACCEPT,
+    Accept: accept,
     'User-Agent': USER_AGENT,
     Connection: 'close'
   };
@@ -121,6 +121,7 @@ function requestPinned(parsed, addresses, headers, signal, deps = {}) {
  *   maxBytes?: number,
  *   credentials?: object|null,
  *   maxRedirects?: number,
+ *   accept?: string,
  *   lookup?: Function,
  *   isForbiddenAddress?: (address: string) => boolean,
  *   request?: typeof http.request,
@@ -161,7 +162,7 @@ export async function fetchFeedUrl(url, options = {}) {
   try {
     while (hop <= maxRedirects) {
       const destination = await assertSafeFeedDestination(currentUrl.href, resolveOpts);
-      const headers = buildHopHeaders(authHeaders, previousUrl, destination.parsed, hop === 0);
+      const headers = buildHopHeaders(authHeaders, previousUrl, destination.parsed, hop === 0, options.accept || BASE_ACCEPT);
 
       let res;
       try {
@@ -230,6 +231,8 @@ export async function fetchFeedUrl(url, options = {}) {
         // Raw bytes for binary callers (Threat Library URL → PDF); bodyText is a lossy UTF-8 decode.
         bodyBuffer,
         fetchedBytes,
+        // Bot-challenge marker of the CDN / WAF ("challenge", "captcha"); null on a normal answer.
+        challenge: String(res.headers?.['x-amzn-waf-action'] || res.headers?.['cf-mitigated'] || '').toLowerCase() || null,
         finalUrl: destination.url
       };
     }

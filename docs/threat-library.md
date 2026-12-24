@@ -36,6 +36,24 @@ THIB imports skip AI entirely.
 4. The fetched HTML is retained as a `url_fetch` artifact (`reports/<id>/<sha256>.html`) so a later extractor contract change re-extracts without a network fetch; only reports imported before retention existed are re-fetched on Retry.
 5. Deterministic IOC candidates → AI classification → bulk IOC match → review.
 
+### Articles behind a JavaScript application
+
+Some sites answer an article URL with an empty application shell. When the page holds no article, the import looks for a listed publisher content endpoint (`lib/threatLibrary/extract/contentEndpoints.js`) and reads the article from there. There is no browser rendering and no script execution.
+
+- Listed today: `cert.gov.ua/article/<id>` (`/api/articles/byId?id=<id>` on the same origin).
+- The endpoint is read through the same SSRF-safe fetcher, on the page's own origin, without redirects and with a size limit (`THREAT_LIBRARY_CONTENT_ENDPOINT_MAX_BYTES`, default 32 MiB; these responses embed their images).
+- The response must carry the requested article id. The cert.gov.ua CDN can return another article, with HTTP 200, when requests overlap. A mismatch is retried (4 attempts in total) and then fails; requests to one publisher run one at a time within a worker.
+- The article is retained as a `url_fetch` artifact, like any fetched page. The artifact and report diagnostics record the profile, attempts, outcome and the SHA-256 of the original response.
+
+To support another publisher, confirm that its endpoint is public and is what its own page uses, add a profile that reads the article id back from the response, and cover it in `contentEndpoints.test.js`.
+
+| Failure code | Meaning | Retry the same URL? |
+|---|---|---|
+| `article_not_found` | JavaScript page without a listed endpoint, or the publisher says the article does not exist | No, import a PDF |
+| `content_endpoint_mismatch` | The endpoint kept returning another article; nothing was imported | Yes |
+| `content_endpoint_failed` | The endpoint refused, failed or changed its format | Only when the report says so |
+| `source_verification_required` | Bot challenge or CAPTCHA (including a bodyless AWS WAF challenge); never bypassed | No, import a PDF |
+
 ### SSRF protections
 
 - http/https only; reject embedded credentials

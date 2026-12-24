@@ -14,6 +14,7 @@
  */
 
 import { collapseLetterSpacing, isObservableOnlyLine } from './pdfLayout.js';
+import { isSlavicIocHeading, slavicBenignStance } from './slavicVocabulary.js';
 import { looksDefanged, refangObservable, refangTextForExtraction } from './defang.js';
 import { FILE_EXT_HINT, hasDelegatedDnsSuffix, suffixStrength, trimUrlBoundary, validateUrlCandidate } from './observableTypeResolver.js';
 
@@ -254,6 +255,7 @@ export function classifyIndicatorHeading(text) {
 export function classifySectionRole(text, opts = {}) {
   const t = collapseLetterSpacing(String(text || '').trim());
   if (!t || t.length > 200) return null;
+  if (isSlavicIocHeading(t)) return SECTION_ROLES.IOC_APPENDIX;
   if (REFERENCE_INTENT_RE.test(t) && t.length <= 80) return SECTION_ROLES.REFERENCES;
   if (SAMPLE_INTENT_RE.test(t) && t.length <= 80) return SECTION_ROLES.SAMPLE_TABLE;
   if (C2_INTENT_RE.test(t)) return SECTION_ROLES.C2_INFRASTRUCTURE;
@@ -505,9 +507,11 @@ const TRUSTED_SERVICE_LEAD_RE =
  * An address (or range) annotated with its hosting provider: "1.2.3.0
  * (Railway.com)". An autonomous-system number names its operator the same
  * way: "AS207043 (dedik[.]io) | ASN | Hosting for …" (tl-candidates-v53).
+ * A domain row annotated with its registration record names its registrar:
+ * "evil[.]tech (2026-03-27; publicdomainregistry.com)" (tl-candidates-v84).
  */
 const IP_PROVIDER_ANNOTATION_RE =
-  /(?:(?<![\d.])\d{1,3}(?:\[?\.\]?\d{1,3}){3}(?:\/\d{1,2})?|(?<![\w-])AS\d{1,10})\s*[(（]\s*OBSERVABLE\s*[)）]/;
+  /(?:(?<![\d.])\d{1,3}(?:\[?\.\]?\d{1,3}){3}(?:\/\d{1,2})?|(?<![\w-])AS\d{1,10})\s*[(（]\s*OBSERVABLE\s*[)）]|[(（]\s*\d{4}-\d{2}-\d{2}\s*[;,]\s*OBSERVABLE\s*[)）]/;
 
 const PROVIDER_RELATION_RE =
   /\b(?:purchased?|bought|rented?|leased?|registered?\s+(?:via|through|with|at)|subscri(?:bed|be)|procur(?:ed|e)|to\s+purchase|(?:rent|purchas|bought|buy|leas|subscrib|procur|acquir)\w*\b[^.;]{0,60}?\bto\s+host|services?\s+such\s+as|infrastructure\s+provider|cloud\s+provider|hosting\s+provider|vps\s+provider|vpn\s+provider|used\s+(?:the\s+)?(?:commercial\s+)?(?:services?|providers?|vendors?|platforms?|vpn|vps|proxy|cloud(?:\s+provider)?)|from\s+(?:a\s+)?(?:vps|vpn|proxy|hosting|cloud)\s+(?:provider|vendor|service)|commercial\s+vpn)\b|satın\s+al|satın\s+ald|购买|租用|注册于/i;
@@ -773,6 +777,7 @@ export function describesBenignComponent(masked) {
   // is not a malicious cue about this value.
   const window = `${before.slice(start)} OBSERVABLE ${after.slice(0, end)}`.replace(MALICE_ELSEWHERE_RE, ' ');
   if (BENIGN_COMPONENT_RE.test(window) && !BENIGN_NEGATION_RE.test(window) && !CONTRASTIVE_STANCE_RE.test(window)) return true;
+  if (slavicBenignStance(window)) return true;
   if (statesNonMaliciousStance(window)) return true;
   // The next sentence may still describe this value ("… (This domain is not
   // inherently malicious, but …)"): read its stance when it starts anaphorically.
