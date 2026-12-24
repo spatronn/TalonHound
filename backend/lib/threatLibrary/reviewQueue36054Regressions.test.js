@@ -29,10 +29,10 @@ import { classifyPromoteEligibility } from './promotion.js';
 import { OBSERVABLE_TYPE_RESOLVER_VERSION } from './observableTypeResolver.js';
 
 test('review queue 36054 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v82');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v83');
   assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v17');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v28');
-  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v33');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v29');
+  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v34');
 });
 
 const URL = 'https://publisher.example/advisory';

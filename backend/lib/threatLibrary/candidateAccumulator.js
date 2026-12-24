@@ -13,7 +13,7 @@ import { isCredentialLabeledHex, isIndicatorRowShape, lineContainingObservable, 
 import { FILE_EXT_HINT, NON_NETWORK_RESOLVED_TYPES, RESOLVED_TYPES, buildTypeResolutionRecord, elidedUrlHost, hasDelegatedDnsSuffix, isMutexLabeledValue, parseArtifactTypeLabel } from './observableTypeResolver.js';
 import { isOnlyEmbeddedInDnsHostname } from './sourceOccurrence.js';
 import { isDescriptionColumnMention } from './tableSemantics.js';
-import { DIGEST_KINDS, NON_FILE_DIGEST_KINDS, classifyHexDigest, coreferencedObjectDigest, digestRowLabel, namesFileSubject } from './digestSemantics.js';
+import { DIGEST_KINDS, NON_FILE_DIGEST_KINDS, classifyHexDigest, coreferencedObjectDigest, digestRowLabel, digestRowNoteLabel, namesFileSubject } from './digestSemantics.js';
 import { samePublisherHostFamily, surroundingWindow, URL_SCHEME_PREFIX_RE, markTruncatedUrlDuplicates, MAX_TABLE_ROWS_PER_CANDIDATE, OCCURRENCE_FORMS, annotatedDigestWindow, locateInBlockText, HASH_CANDIDATE_TYPES, MIN_TRUNCATED_DIGEST_PREFIX, candidateKey, digestColumnHeader, malwareConfigSlotKey } from './candidateHelpers.js';
 
 /** Type labels naming a per-victim / per-bot identifier (hex shape is not a digest). */
@@ -181,7 +181,17 @@ export function createCandidateAccumulator(ctx) {
     if (dup) {
       // Same block: keep one occurrence but remember a stronger assertion form / port.
       if (occ.port != null && dup.port == null) dup.port = occ.port;
-      if (dup.form === OCCURRENCE_FORMS.STANDALONE && occ.form !== OCCURRENCE_FORMS.STANDALONE) dup.form = occ.form;
+      // The domain part of an email address is the weakest reading: a later
+      // "ops@evil.example" row never replaces the domain's own row of the same
+      // table, and an own ROW found after it takes the occurrence over. A prose
+      // mention does not: "several other disposable-mail.example personas" says
+      // nothing more about the mail provider (tl-candidates-v83).
+      if (dup.form === OCCURRENCE_FORMS.EMAIL_DOMAIN && occ.form !== OCCURRENCE_FORMS.EMAIL_DOMAIN && occ.structural_row) {
+        const port = dup.port ?? occ.port;
+        Object.assign(dup, occ, { port });
+      } else if (dup.form === OCCURRENCE_FORMS.STANDALONE && occ.form !== OCCURRENCE_FORMS.STANDALONE && occ.form !== OCCURRENCE_FORMS.EMAIL_DOMAIN) {
+        dup.form = occ.form;
+      }
       if (occ.port != null) rememberPort(entry, occ.port);
       return;
     }
@@ -495,7 +505,7 @@ export function createCandidateAccumulator(ctx) {
         scopeLabel,
         columnHeader,
         rowLabel: digestRowLabel(block, n.normalizedValue),
-        rowDescription: extra.tableRow?.description || null
+        rowDescription: extra.tableRow?.description || digestRowNoteLabel(block, n.normalizedValue)
       };
       const annotated = annotatedDigestWindow(line, n.normalizedValue);
       let labelled = classifyHexDigest(annotated || line, n.normalizedValue, digestCtx);

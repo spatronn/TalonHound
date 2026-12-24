@@ -26,6 +26,10 @@ function isValueInsideSentence(cell, raw) {
   return plainBefore >= 2 && plainAll >= SENTENCE_CELL_MIN_PLAIN_WORDS;
 }
 
+function isSentenceCell(cell) {
+  return String(cell || '').split(/\s+/).filter((w) => PLAIN_WORD_RE.test(w)).length >= SENTENCE_CELL_MIN_PLAIN_WORDS;
+}
+
 /**
  * @param {object[]} blocks zone-annotated blocks
  * @param {ReturnType<import('./candidateAccumulator.js').createCandidateAccumulator>} acc
@@ -269,12 +273,15 @@ export function readTypedTables(blocks, acc, ctx) {
     // own clause gives it an actor-infrastructure role ("evil.example (C2
     // SystemBC)") in an explicit IOC table is that row's assertion; any other
     // is Context Only provenance — kept, never dropped (tl-candidates-v37).
-    const descriptionCols = (interp.columns || []).filter((c) => c.intent === 'description');
+    // A "Type" column some publishers fill with sentences ("C2 domain invoked
+    // by the older module at https://h/x.aspx") is read the same way, one cell
+    // at a time: a real type label is never a sentence (tl-candidates-v83).
+    const descriptionCols = (interp.columns || []).filter((c) => c.intent === 'description' || c.intent === 'type');
     for (const row of interp.rows || []) {
       const rowValues = new Set((row.values || []).map((v) => candidateKey(v.candidate_type, v.normalized_value)));
       for (const col of descriptionCols) {
         const cell = String(row.cells?.[col.index] || '').trim();
-        if (!cell) continue;
+        if (!cell || (col.intent === 'type' && !isSentenceCell(cell))) continue;
         const parsedCell = parseIndicatorCell(cell, null);
         // A digest this cell shows cut short with an ellipsis ("SHA256: e76f54…")
         // belongs to the one full digest the report states elsewhere: the row

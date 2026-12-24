@@ -492,6 +492,30 @@ export function digestRowLabel(block, value) {
   return label;
 }
 
+/** "Certificate thumbprint: CN=…": the short label that opens a description cell. */
+const NOTE_LEAD_LABEL_RE = /^([A-Za-z][^:|\n]{2,59}):\s/;
+
+/**
+ * The type label that opens the cell right after a digest standing alone in its
+ * own cell ("<sha1> | Certificate thumbprint: CN=…" in an "Item | Description"
+ * table), or null. Only the leading label counts, never the prose after it
+ * ("Backdoor: decrypts its config with an RC4 key") (tl-digest-v12).
+ * @param {{ type?: string, table?: { rows?: Array<string[]|{ cells?: string[] }> } }} block
+ * @param {string} value hex
+ * @returns {string|null}
+ */
+export function digestRowNoteLabel(block, value) {
+  const v = String(value || '').trim().toLowerCase();
+  const rows = block?.type === 'table' ? block.table?.rows || [] : [];
+  if (!v) return null;
+  const holding = rows.map(tableRowCells).filter((cells) => cells.some((c) => c.toLowerCase().includes(v)));
+  if (holding.length !== 1) return null;
+  const at = holding[0].findIndex((c) => c.toLowerCase() === v);
+  if (at < 0) return null;
+  const lead = NOTE_LEAD_LABEL_RE.exec(holding[0][at + 1] || '');
+  return lead ? lead[1] : null;
+}
+
 /** Reasons that only mean "no subject named\": the default file reading. */
 const DEFAULT_FILE_REASONS = new Set(['unlabelled', 'file_label']);
 

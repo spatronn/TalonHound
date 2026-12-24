@@ -435,8 +435,16 @@ export {
  * column is a domain (tl-type-resolver-v33); a SHA256 row broken into two
  * 32-hex halves is one SHA256 (tl-table-v28); an inventory count line
  * ("136 indicators · 10 types") no longer ends IOC scope (tl-section-tree-v24).
+ * v83 (review batch 36313-36360): an email address on the same table never
+ * replaces the domain's own row; bare names under one stated suffix ("kit-a,
+ * kit-b (all [.]surge[.]sh)", "add [.]surge[.]sh to each name:") are the full
+ * hostnames; a URL in a sentence-filled "Type" column is row context instead of
+ * being lost; a URL closed by a shell group ("(echo.url https://h/x)|…") ends
+ * there; "<sha1> | Certificate thumbprint: …" is a certificate (tl-digest-v12);
+ * a defanged .sh / .zip host in its own table row is a domain
+ * (tl-type-resolver-v34).
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v82';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v83';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';

@@ -3,6 +3,7 @@
  * the other observable shapes. A value inside a URL span belongs to that URL.
  */
 
+import { sharedSuffixLists } from './sharedSuffixNames.js';
 import { isValidIpAddress } from '../publicIp.js';
 import { STRONG_IOC_ZONES } from './documentZones.js';
 import { hostnameFromUrl, pathBasenameFromUrl } from './candidateTyping.js';
@@ -193,6 +194,22 @@ export function readDocumentText(blocks, acc, ctx) {
       }
     }
     if (spans.length) urlSpansByBlock.set(block.id, spans);
+  }
+
+  // Pass 1c: bare names under an "add .suffix to each name:" lead-in
+  // (sharedSuffixNames.js): the published hostname, name and suffix joined.
+  for (const [blockId, list] of sharedSuffixLists(blocks)) {
+    const block = blocks.find((b) => b.id === blockId);
+    if (!block || tableHandled.has(blockId)) continue;
+    for (const n of list.names) {
+      add(n.host, 'domain', block, {
+        form: OCCURRENCE_FORMS.LIST_ROW,
+        originalValue: n.spelling,
+        rowText: `${n.spelling} — ${list.lead_in}`,
+        declaredType: 'domain',
+        typing: { typing_reason: 'shared_suffix_list' }
+      });
+    }
   }
 
   // Pass 2: other observables. Host-like matches inside a URL span are the URL's

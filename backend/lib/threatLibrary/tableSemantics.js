@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 import { normalizeCandidateValue } from './candidateValue.js';
 import { refangObservable } from './defang.js';
 import { resolveDottedTokenType } from './candidateTyping.js';
+import { expandSharedSuffixCell } from './sharedSuffixNames.js';
 import {
   FILE_EXT_HINT,
   NON_NETWORK_RESOLVED_TYPES,
@@ -134,8 +135,10 @@ function embeddedAbsoluteUrl(token) {
  * that section ("Listed Victim Domains — a victim-mapping subset intentionally
  * overlapping" the confirmed lure domains) maps the actor's lure domains to
  * the victims they impersonate; it is no breached-organization listing.
+ * v29 (review batch 36313-36360): "kit-a, kit-b (all [.]surge[.]sh)" lists one
+ * full hostname per name.
  */
-export const TABLE_SEMANTICS_VERSION = 'tl-table-v28';
+export const TABLE_SEMANTICS_VERSION = 'tl-table-v29';
 
 /** "0x" + exactly an MD5 run, as one whole token (v19). 40 / 64 hex are EVM values. */
 export const HEX_LITERAL_DIGEST_RE = /^0x([0-9a-f]{32})$/i;
@@ -924,6 +927,13 @@ export function documentProvesDigestLayoutBreak(blocks) {
 
 function parseIndicatorCellValues(cellText, declared = null, ctx = {}) {
   const source = normalizeCellText(cellText);
+  // "kit-a, kit-b (all [.]surge[.]sh)": bare names under one stated suffix
+  // (tl-table-v29).
+  const shared = ctx.unglued ? null : expandSharedSuffixCell(source);
+  if (shared) {
+    const split = parseIndicatorCell(shared.map((s) => s.spelling).join('\n'), declared, { ...ctx, unglued: true });
+    return { ...split, values: split.values.map((v) => ({ ...v, shared_suffix_cell: source })) };
+  }
   // Values the publisher's markup glued together (a CMS that dropped the <br>
   // between them): split only where the boundary is certain (tl-table-v15).
   if (!ctx.unglued) {
