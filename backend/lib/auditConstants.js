@@ -255,6 +255,7 @@ export const AUDIT_ACTION = Object.freeze({
   THREAT_LIBRARY_IOC_SOURCE_EXTRACT_QUEUED: 'threat_library.ioc_source.extract_queued',
   THREAT_LIBRARY_IOC_SOURCE_BLOCKED: 'threat_library.ioc_source.blocked',
   /** A Refresh extraction was queued with an explicit acceptance of guarded membership losses. */
+  THREAT_LIBRARY_ENTITY_LINKS_REMOVED: 'threat_library.entity_links.removed',
   THREAT_LIBRARY_REFRESH_ACCEPTANCE_REQUESTED: 'threat_library.refresh_extraction.acceptance_requested',
 });
 
@@ -490,6 +491,7 @@ export const AUDIT_ACTION_LABELS = Object.freeze({
   [AUDIT_ACTION.THREAT_LIBRARY_IOC_SOURCE_INSPECT_QUEUED]: 'Threat Library › IOC Source Inspect Queued',
   [AUDIT_ACTION.THREAT_LIBRARY_IOC_SOURCE_EXTRACT_QUEUED]: 'Threat Library › IOC Source Extract Queued',
   [AUDIT_ACTION.THREAT_LIBRARY_IOC_SOURCE_BLOCKED]: 'Threat Library › IOC Source Blocked',
+  [AUDIT_ACTION.THREAT_LIBRARY_ENTITY_LINKS_REMOVED]: 'Threat Library › Entity Links Removed',
   [AUDIT_ACTION.THREAT_LIBRARY_REFRESH_ACCEPTANCE_REQUESTED]: 'Threat Library › Refresh Membership Changes Accepted',
   // Legacy action names written before the Threat Library audit model existed.
   // Historical rows are never rewritten; they only get a readable label.

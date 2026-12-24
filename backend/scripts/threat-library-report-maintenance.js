@@ -28,6 +28,14 @@
  *                       AI chunks are reused, and the run gets a fresh time
  *                       ceiling. Any other report state is refused.
  *
+ *   unlink-placeholder-cves
+ *                       Unlink entities named by a CVE placeholder
+ *                       ("CVE-2026-XXXXX") from the report, and nothing else:
+ *                       no document rebuild, no candidate, summary or
+ *                       lifecycle change (a refresh of an older report may do
+ *                       all of these). The shared entity row stays. Audited in
+ *                       the same transaction.
+ *
  *   node scripts/threat-library-report-maintenance.js dismiss-source --report <uuid> --source <uuid> [--apply] [--reason "..."]
  *   node scripts/threat-library-report-maintenance.js refresh-extraction --report <uuid> [--apply]
  *       [--accept-membership-changes --reason "..." [--preview-fingerprint <sha256 from a dry-run>]]
@@ -35,6 +43,7 @@
  *   node scripts/threat-library-report-maintenance.js rerun-ai --report <uuid> [--apply]
  *       [--reopen --reason "..."] [--timeout-ms <n>]
  *   node scripts/threat-library-report-maintenance.js retry --report <uuid> [--apply] [--timeout-ms <n>]
+ *   node scripts/threat-library-report-maintenance.js unlink-placeholder-cves --report <uuid> [--apply --reason "..."]
  *
  *                       The dry-run includes the membership guard verdict
  *                       (refreshMembershipGuard.js). A refresh whose diff is a
@@ -54,6 +63,7 @@ import {
   getReportByPublicId,
   loadReportCandidateRows,
   loadReportEntityLinks,
+  removeReportEntityLinks,
   restoreReportStatus,
   updateJob
 } from '../lib/threatLibrary/store.js';
@@ -91,7 +101,7 @@ import {
   reselectReportTitle
 } from '../lib/threatLibrary/extractionStages.js';
 import { groundStoredPublisherEntities } from '../lib/threatLibrary/publisherEntityGrounding.js';
-import { groundStoredVulnerabilities } from '../lib/threatLibrary/vulnerabilityGrounding.js';
+import { groundStoredVulnerabilities, isCvePlaceholderName } from '../lib/threatLibrary/vulnerabilityGrounding.js';
 import { isReportIndicatorMember } from '../lib/threatLibrary/indicatorMembership.js';
 
 const MAINTENANCE_ACTOR = Object.freeze({
@@ -459,11 +469,59 @@ async function retryAnalysis(pool, args) {
   };
 }
 
+/**
+ * Unlink CVE-placeholder entities from one report (see the header).
+ * @param {import('pg').Pool} pool
+ * @param {{ report: string, apply?: boolean, explicitReason?: string|null }} args
+ */
+export async function unlinkPlaceholderCves(pool, args, { auditService = createAuditLogService(pool) } = {}) {
+  const report = await getReportByPublicId(pool, args.report);
+  if (!report) throw new Error(`report ${args.report} not found`);
+  const placeholders = async (db) => (await loadReportEntityLinks(db, report.id)).filter((e) => isCvePlaceholderName(e.name));
+  const found = await placeholders(pool);
+  if (!found.length) return { action: 'noop', entities: [] };
+  if (!args.apply) return { action: 'would_unlink', entities: found };
+  const reason = String(args.explicitReason || '').trim();
+  if (!reason) return { action: 'refused', code: 'reason_required' };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Same row the maintenance jobs claim, so a running analysis is not raced.
+    const { rows } = await client.query(`SELECT analysis_status FROM threat_reports WHERE id = $1 FOR UPDATE`, [report.id]);
+    const { rows: active } = await client.query(
+      `SELECT id FROM threat_library_jobs WHERE report_id = $1 AND status = ANY(ARRAY['queued','running']) LIMIT 1`,
+      [report.id]
+    );
+    if (!rows[0] || active[0]) {
+      await client.query('ROLLBACK');
+      return { action: 'refused', code: 'analysis_already_running' };
+    }
+    const entities = await placeholders(client);
+    const removed = await removeReportEntityLinks(client, report.id, entities.map((e) => e.entity_id));
+    await auditService.auditLogInTransaction(client, {
+      ...MAINTENANCE_ACTOR,
+      action: AUDIT_ACTION.THREAT_LIBRARY_ENTITY_LINKS_REMOVED,
+      ...reportAuditEntity(report),
+      severity: AUDIT_SEVERITY.INFO,
+      status: AUDIT_STATUS.SUCCESS,
+      source: 'maintenance_script',
+      metadata: { ...reportAuditSnapshot(report), entities, ...removed, reason, initiated_by: MAINTENANCE_ACTOR.actorUsername }
+    });
+    await client.query('COMMIT');
+    return { action: 'unlinked', entities, ...removed };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi, retry: retryAnalysis };
+  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi, retry: retryAnalysis, 'unlink-placeholder-cves': unlinkPlaceholderCves };
   if (!args.report || !commands[args.command]) {
-    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai|retry> --report <uuid> [--source <uuid>] [--apply]');
+    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai|retry|unlink-placeholder-cves> --report <uuid> [--source <uuid>] [--apply]');
     process.exit(2);
   }
   const pool = new pg.Pool(connectionConfig(!args.apply));
