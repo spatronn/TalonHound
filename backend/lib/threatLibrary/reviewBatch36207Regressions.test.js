@@ -54,9 +54,9 @@ function find(cands, type, value) {
 }
 
 test('versions: tl-candidates-v81, tl-table-v27, threat_library_html_v17', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v82');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v83');
   assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v17');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v28');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v29');
 });
 
 test('A: spaced digest joins only to the declared length; spaced onion only with a valid v3 checksum', () => {

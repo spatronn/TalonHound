@@ -119,8 +119,16 @@ export function unescapeCmdCaretUrls(text) {
     (scheme.includes('^') ? `${scheme}${rest}`.replace(/\^/g, '') : m));
 }
 
+/**
+ * A defanged scheme inside a percent-encoded parameter
+ * ("redirect_uri=hxxps%3A%2F%2Fhost"): the encoding is the URL's own, only the
+ * scheme letters are restored (tl-defang-v11).
+ */
+const ENCODED_HXXP_RE = /(?<![A-Za-z0-9])hxxp(s?)(?=%3A%2F%2F)/gi;
+
 function refangSchemes(text) {
   return unescapeCmdCaretUrls(String(text || ''))
+    .replace(ENCODED_HXXP_RE, (_, s) => `http${s.toLowerCase()}`)
     .replace(ESCAPED_SLASH_SCHEME_RE, (_, scheme, rest) => `${normalizeScheme(scheme)}://${rest.replace(/\\\//g, '/')}`)
     .replace(SPLIT_BRACKET_SCHEME_RE, (m, scheme, inner, outer) =>
       (inner.length + outer.length === 2 ? `${normalizeScheme(scheme)}://` : m))

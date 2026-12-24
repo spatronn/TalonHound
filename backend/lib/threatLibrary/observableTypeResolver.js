@@ -107,8 +107,12 @@ import { isValidIpAddress } from '../publicIp.js';
  * v32 (review queue 36054-36124): a machine-name row ("Hostname | kali[.]kali")
  * whose last label is no delegated or private-use DNS suffix is the actor
  * workstation's name, not a host.
+ * v34 (review batch 36313-36360): a table value the publisher defanged keeps
+ * its host reading when its delegated TLD is also a file extension
+ * ("qurl[.]sh"); a URL ends at the ")" of a shell group followed by an
+ * operator; "the plain string evil.example" is a host, not an artifact.
  */
-export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v33';
+export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v34';
 
 /**
  * Private-use DNS suffixes an organization's resolver serves (ICANN's reserved
@@ -715,6 +719,25 @@ function anglePlaceholderLength(s, i) {
   return m[0].length;
 }
 
+/**
+ * Index of the ")" that closes a shell group opened before the URL and is
+ * followed by a shell operator ("(echo.url https://h/x)|%WINDIR%\\…",
+ * "(curl https://h/x)&&run"), else the full length. A parenthesis the URL
+ * itself opened is path text (tl-type-resolver-v34).
+ * @param {string} v
+ */
+function shellGroupEnd(v) {
+  let depth = 0;
+  for (let i = 0; i < v.length; i += 1) {
+    if (v[i] === '(') depth += 1;
+    else if (v[i] === ')') {
+      if (depth > 0) depth -= 1;
+      else if (/^(?:\||&&|;)/.test(v.slice(i + 1))) return i;
+    }
+  }
+  return v.length;
+}
+
 /** Scheme + an RFC 3986 IPv6 literal authority with an optional port. */
 const IPV6_LITERAL_AUTHORITY_RE = /^[a-z][a-z0-9+.-]*:\/\/\[[0-9a-f:.]{2,45}\](?::\d{1,5})?/i;
 
@@ -736,6 +759,7 @@ export function trimUrlBoundary(urlish) {
   // URL the same way an "<id>" placeholder does (tl-type-resolver-v22).
   const redaction = v.search(/\[\s*(?:redacted|removed|omitted|x{3,}|\*{3,}|\.{3,}|…)\s*(?:\]|$)/i);
   if (redaction > 0) v = v.slice(0, redaction);
+  v = v.slice(0, shellGroupEnd(v));
   for (;;) {
     const before = v;
     // The "]" that closes an IPv6 literal authority with no path
@@ -1145,6 +1169,14 @@ export function resolveDottedToken(raw, ctx = {}) {
   if (FILE_EXT_HINT.has(last)) {
     const fileLabel = /(file\s*name|filename|file\s*:|dosya|资源|文件名|样本|payload|download|保存|lnk|resource|dropped|saved\s+as)/i.test(clause);
     if (fileLabel) return out('technical_artifact', 'file_label');
+    // "qurl[.]sh | Exfiltration endpoint": the publisher defanged a delegated
+    // DNS name in its own table row and nothing around it names a file or a
+    // code object — the extension-like TLD (.sh, .zip, .py, .md) is a real one
+    // here; nobody defangs a file name
+    // (tl-type-resolver-v34).
+    if (ctx.form === 'table_row' && DEFANG_MARKER_RE.test(original) && hasDelegatedDnsSuffix(lower) && !clauseArtifact && !inlineArtifact) {
+      return out('domain', 'explicit_indicator_row');
+    }
     if (labels.length >= 3) return out('technical_artifact', 'multi_dot_ext');
     if (labels.length === 2 && labels[0].length <= 32) return out('technical_artifact', 'file_extension');
     if (!inlineNetwork && !clauseNetwork) return out('technical_artifact', 'extension_without_host_context');
@@ -1161,7 +1193,11 @@ export function resolveDottedToken(raw, ctx = {}) {
   if (/^\((?:\s*\)|\s*(?:[A-Za-z_$][\w$.]*\s*[,)]|["'`[{]))/.test(after)) return out('technical_artifact', 'code_call');
 
   // 5. Inline label right at the token decides before generic clause words.
-  if (inlineArtifact) return out('technical_artifact', artifactReasonFrom(before, 'inline_artifact_label'), true);
+  // "a rule that keys on … the plain string evil.example": a detection string
+  // is quoted text, not an artifact family; a DNS-shaped value stays a host
+  // (tl-type-resolver-v34).
+  const quotedTextOnly = strength === 'strong' && !codeShape && !codeContext && /\bstring\s*[:：]?\s*["'“‘`]?\s*$/i.test(before);
+  if (inlineArtifact && !quotedTextOnly) return out('technical_artifact', artifactReasonFrom(before, 'inline_artifact_label'), true);
   if (inlineNetwork) return out('domain', 'network_relation', true);
 
   // 6. Assignment / key position (`agent.server.host = …`, `"a.b.c": …`) is a

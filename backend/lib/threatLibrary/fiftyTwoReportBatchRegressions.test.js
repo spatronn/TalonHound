@@ -53,10 +53,10 @@ const BODY = '<h2>Analysis</h2><p>The operators ran a multi-stage intrusion agai
   + '<p>They staged payloads on rented servers and rotated infrastructure every few days.</p>';
 
 test('versions: tl-candidates-v55, tl-section-tree-v15, tl-table-v18, tl-type-resolver-v23', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v82');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v83');
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v24');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v28');
-  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v33');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v29');
+  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v34');
 });
 
 test('A. Acknowledgments under the IOC heading closes scope: citation links are references', () => {
