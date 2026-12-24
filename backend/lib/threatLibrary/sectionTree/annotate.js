@@ -35,6 +35,7 @@ import {
 } from '../indicatorScope.js';
 import { collapseLetterSpacing as collapseLetterSpacingUncached } from '../pdfLayout.js';
 import { refangTextForExtraction as refangTextForExtractionUncached } from '../defang.js';
+import { isSlavicGroupLabel } from '../slavicVocabulary.js';
 import { interpretIocTable } from '../tableSemantics.js';
 import {
   EXTERNAL_IOC_POINTER_RE,
@@ -474,7 +475,7 @@ const INVENTORY_TAIL_LABEL_RE =
 
 function isIndicatorClassLabel(t) {
   const s = String(t || '').trim();
-  return s.length > 0 && s.length <= 60 && INDICATOR_CLASS_LABEL_RE.test(s) && !/[.!?。]$/.test(s);
+  return s.length > 0 && s.length <= 60 && (INDICATOR_CLASS_LABEL_RE.test(s) || isSlavicGroupLabel(s)) && !/[.!?。]$/.test(s);
 }
 
 /**
@@ -703,7 +704,7 @@ function annotateSectionTreeWithMemo(doc, opts) {
     }
     const level = headingLevel(b, stack);
     let parentAuth = nearestAuthoritative(stack);
-    const groupLabel = GROUP_LABEL_RE.test(t);
+    const groupLabel = GROUP_LABEL_RE.test(t) || isSlavicGroupLabel(t);
     const inventoryNext = lookAheadInventory(blocks, i, chromeIds);
 
     // Subgroup continuation under an open appendix: group-label vocabulary

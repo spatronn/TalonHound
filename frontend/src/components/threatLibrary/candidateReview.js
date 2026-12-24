@@ -612,6 +612,59 @@ export function describeAnalysisFailureDetail(report) {
   return lines;
 }
 
+/** Source failures where the same URL can succeed later without any change. */
+const RETRYABLE_SOURCE_FAILURES = new Set([
+  'content_endpoint_mismatch',
+  'timeout',
+  'fetch_timeout',
+  'etimedout',
+  'econnreset',
+  'econnrefused',
+  'eai_again',
+  'enotfound'
+]);
+/** Source failures a Retry of the same URL will not fix. */
+const PERMANENT_SOURCE_FAILURES = new Set([
+  'source_verification_required',
+  'source_blocked',
+  'source_access_denied',
+  'article_not_found'
+]);
+
+/**
+ * What an import that could not read its source tried, and what to do next.
+ * Never shows endpoint addresses or response internals.
+ * @returns {string[]}
+ */
+export function describeSourceFailure(report) {
+  const code = String(report?.failure_code || '').toLowerCase();
+  const fallback = report?.failure_details?.extraction?.fallback || null;
+  if (!fallback && !PERMANENT_SOURCE_FAILURES.has(code) && !RETRYABLE_SOURCE_FAILURES.has(code)) return [];
+  const lines = [];
+  if (fallback?.attempted) {
+    const attempts = Number(fallback.attempts) || 1;
+    const outcome = FALLBACK_OUTCOMES[fallback.outcome] || 'could not be read';
+    lines.push(`Fallback: the publisher's own article source was tried ${attempts === 1 ? 'once' : `${attempts} times`} and ${outcome}.`);
+  } else if (fallback) {
+    lines.push('Fallback: none is available for this site.');
+  }
+  const retryable = fallback?.attempted ? fallback.retryable === true : RETRYABLE_SOURCE_FAILURES.has(code);
+  lines.push(
+    retryable
+      ? 'Retry is appropriate: this kind of failure is usually temporary.'
+      : 'Retrying the same URL is unlikely to help. Import a PDF export or a THIB bundle of the report instead.'
+  );
+  return lines;
+}
+
+const FALLBACK_OUTCOMES = Object.freeze({
+  article_missing: 'reports that the article does not exist',
+  different_article_returned: 'returned a different article, which was not imported',
+  unexpected_format: 'answered in an unknown format',
+  response_too_large: 'exceeded the size limit',
+  article_extracted: 'returned the article'
+});
+
 /** What an AI failure code means for the analyst (shown under the failure). */
 const AI_FAILURE_HINTS = Object.freeze({
   first_token_timeout: 'The AI provider accepted the request but produced no output in time. If it persists, check the provider host.',

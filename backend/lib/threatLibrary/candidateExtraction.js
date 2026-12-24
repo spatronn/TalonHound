@@ -443,8 +443,13 @@ export {
  * there; "<sha1> | Certificate thumbprint: …" is a certificate (tl-digest-v12);
  * a defanged .sh / .zip host in its own table row is a domain
  * (tl-type-resolver-v34).
+ * v84 (CERT-UA articles): Ukrainian / Russian IOC headings, group labels and
+ * "legitimate resource" row notes read like their English equivalents
+ * (slavicVocabulary.js, tl-section-tree-v25); the registrar in a domain row's
+ * registration note is a provider, not an Indicator; "(ws)://host" is a defanged
+ * URL (tl-defang-v12).
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v83';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v84';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';

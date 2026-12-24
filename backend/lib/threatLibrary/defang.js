@@ -36,6 +36,9 @@ const SPLIT_BRACKET_SCHEME_RE =
 // JSON "https:\/\/host\/x", tl-defang-v6): the escaped slashes are the URL's
 // own, unescaped through the end of the token.
 const ESCAPED_SLASH_SCHEME_RE = /\b(h(?:tt|xx)ps?|ftps?|wss?):\\\/\\\/([^\s"'<>`;]*)/gi;
+// "(ws)://host", "(wss)://host" (CERT-UA, tl-defang-v12): the scheme name is
+// parenthesised to break the link.
+const PAREN_SCHEME_RE = /\((h(?:tt|xx)ps?|wss?)\):\/\/(?=[^\s/])/gi;
 const BRACKET_DOT_RE = /\[\.\]|\(\.\)|\{\.\}/g;
 // Publisher variants of the bracketed dot between two hostname characters
 // (tl-defang-v2): whitespace inside the brackets ("evil[ . ]com"), a single
@@ -128,6 +131,7 @@ const ENCODED_HXXP_RE = /(?<![A-Za-z0-9])hxxp(s?)(?=%3A%2F%2F)/gi;
 
 function refangSchemes(text) {
   return unescapeCmdCaretUrls(String(text || ''))
+    .replace(PAREN_SCHEME_RE, (_, scheme) => `${normalizeScheme(scheme)}://`)
     .replace(ENCODED_HXXP_RE, (_, s) => `http${s.toLowerCase()}`)
     .replace(ESCAPED_SLASH_SCHEME_RE, (_, scheme, rest) => `${normalizeScheme(scheme)}://${rest.replace(/\\\//g, '/')}`)
     .replace(SPLIT_BRACKET_SCHEME_RE, (m, scheme, inner, outer) =>

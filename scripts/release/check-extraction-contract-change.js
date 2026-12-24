@@ -18,7 +18,7 @@ const DECISION_CODE = [
   'candidateExtraction.js', 'candidateValue.js', 'candidateTyping.js', 'defang.js', 'digestSemantics.js', 'documentZones.js',
   'evidencePolicy.js', 'indicatorMembership.js', 'indicatorScope.js', 'ipv4VersionContext.js', 'ipv6Tokens.js', 'membershipDecision.js',
   'observableTypeResolver.js', 'pdfLayout.js', 'sourceOccurrence.js', 'tableSemantics.js', 'extract/htmlBlocks.js', 'extract/extractHtml.js',
-  'sectionTree/annotate.js', 'sectionTree/authority.js'
+  'sectionTree/annotate.js', 'sectionTree/authority.js', 'slavicVocabulary.js'
 ].map((f) => LIB + f);
 
 const EVIDENCE = [

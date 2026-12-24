@@ -83,7 +83,7 @@ const log = createServiceLogger('threat-library');
  *   then stops without writing report state (the worker requeues or yields).
  *   ctx.fence: every write of the run is ownership-fenced (jobFence.js) — a
  *   worker that lost the job can no longer commit anything.
- * @param {{ analyzeThreatDocument?: Function, inferenceScheduler?: object|null, transport?: Function }} [deps] provider seam (tests)
+ * @param {{ analyzeThreatDocument?: Function, ingestUrl?: Function, inferenceScheduler?: object|null, transport?: Function }} [deps] provider seam (tests)
  */
 export async function runAnalysisPipeline(pool, ctx, deps = {}) {
   if (ctx?.jobType === THREAT_LIBRARY_JOB_MODES.REFRESH_EXTRACTION) {
@@ -189,7 +189,7 @@ export async function runAnalysisPipeline(pool, ctx, deps = {}) {
         } else {
           await setStage('fetching');
           log.info('report import started', { reportId: report.id, sourceType: 'url' });
-          const fetched = await ingestUrlToCanonicalDocument(ctx.sourceUrl || report.source_url);
+          const fetched = await (deps.ingestUrl || ingestUrlToCanonicalDocument)(ctx.sourceUrl || report.source_url);
           document = fetched.document;
           sourceHtml = fetched.bodyText || null;
           let stored = null;
@@ -1111,7 +1111,9 @@ const FETCH_FAILURE_CODES = new Set([
   'redirect_invalid',
   'redirect_limit',
   'redirect_blocked',
-  'fetch_http_error'
+  'fetch_http_error',
+  'content_endpoint_failed',
+  'content_endpoint_mismatch'
 ]);
 
 const EXTRACT_FAILURE_CODES = new Set([
@@ -1134,8 +1136,9 @@ const EXTRACT_FAILURE_CODES = new Set([
   'missing_pdf'
 ]);
 
-function resolvePipelineFailureStage(err) {
+export function resolvePipelineFailureStage(err) {
   const code = String(err?.code || '');
+  if (err?.duringSourceFetch) return 'fetching';
   if (FETCH_FAILURE_CODES.has(code)) return 'fetching';
   if (EXTRACT_FAILURE_CODES.has(code)) return 'extracting';
   if (code.startsWith('ai_') || code === 'ai_validation') return 'analyzing';

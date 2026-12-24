@@ -91,8 +91,11 @@
  * heading ("136 indicators · 10 types", "+63 more in the full PDF report")
  * is a caption of that section; it no longer ends the authority of the
  * indicator groups after it ("IPv483", "Domains2", "Email1").
+ * v25 (CERT-UA): a whole-line Ukrainian / Russian IOC heading ("Індикатори
+ * кіберзагроз") opens the inventory, and its group labels ("Файли:",
+ * "Мережеві:", "Хостові:") continue it.
  */
-export const SECTION_TREE_VERSION = 'tl-section-tree-v24';
+export const SECTION_TREE_VERSION = 'tl-section-tree-v25';
 
 /**
  * Authoritative scope-engine stamp when section-tree owns membership zones.

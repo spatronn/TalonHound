@@ -45,6 +45,7 @@ import {
   isUnionReviewIndicator,
   withInferredPublisherIocScope,
   describeAnalysisFailureDetail,
+  describeSourceFailure,
   confidenceLabel,
   filterReviewCandidates,
   paginateRows,
@@ -1928,12 +1929,12 @@ export default function ThreatLibraryReportPage({ AppShell, useSession }) {
                   ))}
                 </ul>
               ) : null}
-              {['source_verification_required', 'source_blocked', 'source_access_denied', 'article_not_found'].includes(
-                String(report.failure_code || '')
-              ) ? (
-                <p style={{ margin: '10px 0 0', fontSize: 12, color: '#fecaca' }}>
-                  Tip: if the publisher blocks automated fetch, import a PDF export or a THIB bundle instead of Retrying the same URL.
-                </p>
+              {describeSourceFailure(report).length ? (
+                <div data-testid="source-failure-advice" style={{ margin: '10px 0 0', fontSize: 12, color: '#fecaca' }}>
+                  {describeSourceFailure(report).map((line) => (
+                    <p key={line} style={{ margin: '0 0 4px' }}>{line}</p>
+                  ))}
+                </div>
               ) : null}
             </div>
           </SectionCard>

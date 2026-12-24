@@ -13,6 +13,7 @@ import {
   MATCH_FILTERS,
   REVIEW_FILTERS,
   describeAnalysisFailureDetail,
+  describeSourceFailure,
   describeCandidateProvenance,
   isPublisherAuthoritativeReportIocMember,
   isReviewIndicator,
@@ -351,6 +352,29 @@ test('deadline failure shows checkpoint progress and resume hint', () => {
   ]);
   assert.deepEqual(describeAnalysisFailureDetail({ failure_code: 'ai_validation', failure_details: {} }), []);
   assert.deepEqual(describeAnalysisFailureDetail(null), []);
+});
+
+test('source failure shows the fallback outcome, whether to retry and the alternative import', () => {
+  const failed = (failure_code, fallback) => ({ failure_code, failure_details: fallback ? { extraction: { fallback } } : {} });
+  const alternative = 'Retrying the same URL is unlikely to help. Import a PDF export or a THIB bundle of the report instead.';
+  const retry = 'Retry is appropriate: this kind of failure is usually temporary.';
+
+  assert.deepEqual(
+    describeSourceFailure(failed('content_endpoint_mismatch', { attempted: true, attempts: 4, outcome: 'different_article_returned', retryable: true, url: 'https://x.example/api?id=1' })),
+    ["Fallback: the publisher's own article source was tried 4 times and returned a different article, which was not imported.", retry]
+  );
+  assert.deepEqual(
+    describeSourceFailure(failed('article_not_found', { attempted: false, outcome: 'no_supported_content_endpoint', retryable: false })),
+    ['Fallback: none is available for this site.', alternative]
+  );
+  assert.deepEqual(
+    describeSourceFailure(failed('content_endpoint_failed', { attempted: true, attempts: 1, outcome: 'http_403', retryable: false })),
+    ["Fallback: the publisher's own article source was tried once and could not be read.", alternative]
+  );
+  assert.deepEqual(describeSourceFailure(failed('source_verification_required')), [alternative]);
+  assert.deepEqual(describeSourceFailure(failed('ETIMEDOUT')), [retry]);
+  assert.deepEqual(describeSourceFailure(failed('provider_unreachable')), []);
+  assert.deepEqual(describeSourceFailure(null), []);
 });
 
 test('table-row provenance: description, declared type and row position are surfaced; explicit rows are source-asserted, not a percentage', async () => {

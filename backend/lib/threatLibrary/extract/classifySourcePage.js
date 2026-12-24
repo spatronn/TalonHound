@@ -93,8 +93,8 @@ export function classifyFetchedHtmlPage(input = {}) {
       kind: 'js_shell',
       code: 'article_not_found',
       message:
-        'Fetched page looks like a JavaScript shell without extractable article HTML. '
-        + 'Browser rendering is not enabled; try PDF upload or another import path.',
+        'The page is a JavaScript application: its HTML holds no article, and no supported content source is known for this site. '
+        + 'Import a PDF of the article instead.',
       signals
     };
   }

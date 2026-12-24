@@ -45,7 +45,7 @@ const iocTable = `<h2>Indicators of Compromise</h2>
 </table>`;
 
 test('candidate extraction keeps an explicit row inside the table-row cap', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v83');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v84');
   const extracted = extractCandidatesWithDiagnostics(
     document(`${timelineRows(MAX_TABLE_ROWS_PER_CANDIDATE + 1)}${iocTable}`),
     { sourceUrl: SOURCE }

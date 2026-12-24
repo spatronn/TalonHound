@@ -16,6 +16,7 @@ import {
   isEffectivelyEmptyDocument
 } from './canonicalDocument.js';
 import { extractCanonicalDocumentFromHtml, extractGenericArticleDocument } from './extract/extractHtml.js';
+import { fetchContentEndpointArticle, resolveContentEndpoint } from './extract/contentEndpoints.js';
 import { assessDocumentQuality } from './extract/quality.js';
 import { textToBlocksWithTables } from './extract/textTables.js';
 import { pdfToCanonicalDocument } from './pdfIngest.js';
@@ -116,10 +117,13 @@ export function reextractStoredHtmlDocument(html, meta) {
   return { document: extracted.document, extraction: { path: extracted.path || [], adapter: extracted.document.meta?.adapter || null } };
 }
 
+/** Extraction outcomes that mean "this page holds no article" (never a challenge or an access refusal). */
+const NO_ARTICLE_CODES = new Set(['article_not_found', 'document_empty_after_extraction']);
+
 /**
  * Fetch URL with SSRF protections and convert to canonical document.
  * @param {string} url
- * @param {{ timeoutMs?: number, maxBytes?: number, fetchDeps?: { lookup?: Function, isForbiddenAddress?: Function } }} [opts]
+ * @param {{ timeoutMs?: number, maxBytes?: number, contentEndpoint?: { profiles?: object[], sleep?: Function }, fetchDeps?: { lookup?: Function, isForbiddenAddress?: Function } }} [opts]
  */
 export async function ingestUrlToCanonicalDocument(url, opts = {}) {
   const policy = validateThreatLibraryUrl(url);
@@ -129,13 +133,21 @@ export async function ingestUrlToCanonicalDocument(url, opts = {}) {
     throw err;
   }
 
-  const result = await fetchFeedUrl(policy.url, {
-    timeoutMs: opts.timeoutMs || URL_FETCH_TIMEOUT_MS,
-    maxBytes: opts.maxBytes || URL_FETCH_MAX_BYTES,
-    credentials: null,
-    // Test seam only (loopback fixture server); production keeps the default DNS policy.
-    ...(opts.fetchDeps || {})
-  });
+  let result;
+  try {
+    result = await fetchFeedUrl(policy.url, {
+      timeoutMs: opts.timeoutMs || URL_FETCH_TIMEOUT_MS,
+      maxBytes: opts.maxBytes || URL_FETCH_MAX_BYTES,
+      credentials: null,
+      // Test seam only (loopback fixture server); production keeps the default DNS policy.
+      ...(opts.fetchDeps || {})
+    });
+  } catch (err) {
+    // A socket / DNS error of the source fetch is a fetch failure, not a
+    // failure of an unknown stage (pipeline.resolvePipelineFailureStage).
+    if (err && typeof err === 'object') err.duringSourceFetch = true;
+    throw err;
+  }
 
   const contentType = result.contentType || '';
   const bodyText = result.bodyText || '';
@@ -207,10 +219,25 @@ export async function ingestUrlToCanonicalDocument(url, opts = {}) {
     throw err;
   }
 
+  // A CDN bot challenge without a page (AWS WAF answers HTTP 202 and no body)
+  // is an access restriction, not an empty article.
+  if (result.challenge && !bodyText.trim()) {
+    const err = new Error(
+      'The publisher answered with a bot challenge instead of the article. Automatic fetch does not solve challenges; import a PDF of the article instead.'
+    );
+    err.code = 'source_verification_required';
+    err.fetchMeta = { ...fetchMeta, challenge: result.challenge.slice(0, 40) };
+    throw err;
+  }
+
   let document;
   /** @type {string[]} */
   let extractionPath = [];
   let extractionAdapter = null;
+  /** HTML the document was read from: the page, or the article behind a JavaScript application. */
+  let sourceHtml = bodyText;
+  let fetchedBytes = result.fetchedBytes ?? bodyText.length;
+  let fallback = null;
 
   if (ct.includes('text/plain') && !ct.includes('html')) {
     document = plainTextToCanonicalDocument(bodyText, { title: policy.parsed.hostname, sourceUrl: policy.url });
@@ -225,11 +252,36 @@ export async function ingestUrlToCanonicalDocument(url, opts = {}) {
       throw err;
     }
   } else {
-    const extracted = extractCanonicalDocumentFromHtml(bodyText, {
+    let extracted = extractCanonicalDocumentFromHtml(bodyText, {
       url: policy.url,
       finalUrl,
       httpStatus: result.httpStatus
     });
+    if (!extracted.ok && result.ok !== false && NO_ARTICLE_CODES.has(extracted.code)) {
+      const target = resolveContentEndpoint(finalUrl, opts.contentEndpoint?.profiles);
+      if (target) {
+        const pageClassification = extracted.classification || null;
+        let article;
+        try {
+          article = await fetchContentEndpointArticle(target, {
+            timeoutMs: opts.timeoutMs || URL_FETCH_TIMEOUT_MS,
+            sleep: opts.contentEndpoint?.sleep,
+            fetchUrl: (endpointUrl, fetchOpts) => fetchFeedUrl(endpointUrl, { ...fetchOpts, credentials: null, ...(opts.fetchDeps || {}) })
+          });
+        } catch (err) {
+          err.fetchMeta = fetchMeta;
+          err.extraction = { path: [...(extracted.path || []), 'content_endpoint'], adapter: null, classification: pageClassification, fallback: err.fallback || null };
+          throw err;
+        }
+        fallback = article.fallback;
+        sourceHtml = article.html;
+        fetchedBytes = article.fetchedBytes;
+        extracted = extractCanonicalDocumentFromHtml(sourceHtml, { url: policy.url, finalUrl, httpStatus: result.httpStatus });
+        extracted.path = ['content_endpoint', ...(extracted.path || [])];
+      } else if (extracted.code === 'article_not_found') {
+        fallback = { type: 'content_endpoint', attempted: false, outcome: 'no_supported_content_endpoint', retryable: false };
+      }
+    }
     extractionPath = extracted.path || [];
     extractionAdapter = extracted.document?.meta?.adapter || null;
 
@@ -244,7 +296,8 @@ export async function ingestUrlToCanonicalDocument(url, opts = {}) {
         path: extractionPath,
         adapter: extractionAdapter,
         classification: extracted.classification || null,
-        quality: extracted.quality || null
+        quality: extracted.quality || null,
+        ...(fallback ? { fallback } : {})
       };
       throw err;
     }
@@ -269,18 +322,19 @@ export async function ingestUrlToCanonicalDocument(url, opts = {}) {
   return {
     url: policy.url,
     finalUrl,
-    fetchedBytes: result.fetchedBytes ?? bodyText.length,
+    fetchedBytes,
     contentType: contentType || 'text/html',
     httpStatus: result.httpStatus ?? null,
     // Raw body is retained as an artifact so a later extractor contract change
     // can re-extract without a network fetch.
-    bodyText,
+    bodyText: sourceHtml,
     document,
     extraction: {
       path: extractionPath,
       adapter: document.meta?.adapter || extractionAdapter,
       block_count: document.blocks?.length || 0,
-      meaningful_chars: assessDocumentQuality(document).chars
+      meaningful_chars: assessDocumentQuality(document).chars,
+      ...(fallback ? { fallback } : {})
     }
   };
 }

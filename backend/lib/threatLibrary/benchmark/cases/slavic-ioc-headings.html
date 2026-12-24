@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="uk">
+<head><title>Кібератака UAC-0999 з використанням шкідливої програми EXAMPLESTEAL (CERT-UA#99001)</title></head>
+<body>
+<article>
+<h1>Кібератака UAC-0999 з використанням шкідливої програми EXAMPLESTEAL (CERT-UA#99001)</h1>
+<p><strong>Загальна інформація</strong></p>
+<p>Урядовою командою реагування на комп’ютерні надзвичайні події України CERT-UA досліджено кібератаку, спрямовану на співробітників державних установ. Електронні листи містили посилання на архів із шкідливим ярликом, відкриття якого призводило до завантаження програми EXAMPLESTEAL.</p>
+<p>Після запуску програма збирає автентифікаційні дані інтернет-браузерів та передає їх на сервер управління. Закріплення забезпечується шляхом створення запланованого завдання.</p>
+<p>Для маскування листи містили посилання на hXXps://portal-gov[.]example/login, що імітує легітимний ресурс.</p>
+<p><strong>Індикатори кіберзагроз</strong></p>
+<p><em>Файли:</em></p>
+<pre class="ql-syntax" spellcheck="false">0cc175b9c0f1b6a831c399e269772661	2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae	document.lnk
+92eb5ffee6ae2fec3ad71c777531578f	fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9	update.exe
+</pre>
+<p><em>Мережеві:</em></p>
+<pre class="ql-syntax" spellcheck="false">203[.]0.113.61
+198[.]51.100.24
+update.evil-portal[.]top
+evil-portal[.]top                     (2026-07-01; registrar-service.com)
+hXXps://update.evil-portal[.]top/files/update[.]exe
+(ws)://203[.]0.113.61:8080/api/v1/remote
+storage-service[.]com                 (легітимний ресурс)
+</pre>
+<p><em>Хостові:</em></p>
+<pre class="ql-syntax" spellcheck="false">%APPDATA%\update\update.exe
+</pre>
+</article>
+</body>
+</html>

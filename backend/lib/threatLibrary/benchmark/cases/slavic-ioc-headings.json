@@ -1,0 +1,97 @@
+{
+  "id": "slavic-ioc-headings",
+  "title": "Ukrainian IOC headings and group labels open an authoritative inventory; legitimate resources and registrars stay context",
+  "publisher": "synthetic",
+  "format": "html",
+  "tags": [
+    "mode_a",
+    "domain",
+    "ip",
+    "url",
+    "hash",
+    "provider_service",
+    "language"
+  ],
+  "source": {
+    "kind": "html_file",
+    "path": "slavic-ioc-headings.html",
+    "url": "https://cert.example/article/6310001"
+  },
+  "ground_truth": {
+    "provenance": {
+      "method": "constructed from the shape of the CERT-UA articles 6318437 and 6288047 (bold heading 'Індикатори кіберзагроз', labels 'Файли:', 'Мережеві:', 'Хостові:', one <pre> per group, '(date; registrar)' and '(легітимний ресурс)' notes, '(ws)://' endpoint) with invented values",
+      "verified_by": "construction",
+      "verified_at": "2026-12-24"
+    },
+    "indicators": [
+      {
+        "type": "md5",
+        "value": "0cc175b9c0f1b6a831c399e269772661",
+        "assertion": "explicit"
+      },
+      {
+        "type": "sha256",
+        "value": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+        "assertion": "explicit"
+      },
+      {
+        "type": "md5",
+        "value": "92eb5ffee6ae2fec3ad71c777531578f",
+        "assertion": "explicit"
+      },
+      {
+        "type": "sha256",
+        "value": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+        "assertion": "explicit"
+      },
+      {
+        "type": "ip",
+        "value": "203.0.113.61",
+        "assertion": "explicit"
+      },
+      {
+        "type": "ip",
+        "value": "198.51.100.24",
+        "assertion": "explicit"
+      },
+      {
+        "type": "domain",
+        "value": "update.evil-portal.top",
+        "assertion": "explicit"
+      },
+      {
+        "type": "domain",
+        "value": "evil-portal.top",
+        "assertion": "explicit"
+      },
+      {
+        "type": "url",
+        "value": "https://update.evil-portal.top/files/update.exe",
+        "assertion": "explicit"
+      },
+      {
+        "type": "url",
+        "value": "ws://203.0.113.61:8080/api/v1/remote",
+        "assertion": "explicit"
+      }
+    ],
+    "context_only": [],
+    "excluded_legitimate": [],
+    "not_indicators": [
+      {
+        "type": "domain",
+        "value": "registrar-service.com"
+      },
+      {
+        "type": "domain",
+        "value": "storage-service.com"
+      }
+    ],
+    "sections": [
+      {
+        "heading": "Індикатори кіберзагроз",
+        "expected": "authoritative"
+      }
+    ]
+  }
+}
