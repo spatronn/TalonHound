@@ -29,7 +29,7 @@
 import { normalizeCandidateValue } from '../candidateValue.js';
 import { toLinkedSourceCandidate } from './linkedCandidate.js';
 
-export const STRUCTURED_SOURCE_PARSER_VERSION = 'tl-ioc-source-structured-v2';
+export const STRUCTURED_SOURCE_PARSER_VERSION = 'tl-ioc-source-structured-v3';
 
 const IOC_TYPES = new Set(['ip', 'ipv6', 'cidr', 'domain', 'url', 'md5', 'sha1', 'sha256']);
 
@@ -43,7 +43,7 @@ const DECLARED_TYPE_HINTS = new Map([
   ['ip_path', 'url'], ['ip-path', 'url'], ['ip:path', 'url'], ['host_path', 'url'], ['domain_path', 'url'], ['url_path', 'url'],
   ['ip', 'ip'], ['ips', 'ip'], ['ipv4', 'ip'], ['ipv6', 'ip'], ['ip-dst', 'ip'], ['ip-src', 'ip'], ['ip_address', 'ip'],
   ['ip address', 'ip'], ['ip addresses', 'ip'], ['ipv4-addr', 'ip'], ['ipv6-addr', 'ip'], ['ip_port', 'ip'], ['ip-port', 'ip'],
-  ['ip:port', 'ip'], ['ip-dst|port', 'ip'],
+  ['ip:port', 'ip'], ['ipv4:port', 'ip'], ['ipv6:port', 'ip'], ['ip-dst|port', 'ip'],
   ['md5', 'hash'], ['sha1', 'hash'], ['sha-1', 'hash'], ['sha256', 'hash'], ['sha-256', 'hash'], ['hash', 'hash'],
   ['hashes', 'hash'], ['file hash', 'hash'], ['filehash', 'hash'], ['file_hash', 'hash']
 ]);
@@ -51,8 +51,17 @@ const DECLARED_TYPE_HINTS = new Map([
 const TYPE_COLUMN_RE = /^(?:type|ioc[\s_-]*type|indicator[\s_-]*type|observable[\s_-]*type|kind|data[\s_-]*type)$/;
 const VALUE_COLUMN_RE = /^(?:iocs?|indicators?|value|data|observables?|ioc[\s_-]*value|indicator[\s_-]*value|artifacts?)$/;
 
+/**
+ * A header may say how its values are written: "Indicator (defanged)" is the
+ * indicator column (structured-v3). Any other qualifier is kept, so
+ * "Indicator (count)" stays unrecognised.
+ */
 function headerKey(cell) {
-  return String(cell || '').replace(/^﻿/, '').trim().toLowerCase();
+  return String(cell || '')
+    .replace(/^\uFEFF/, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s*[([](?:de-?|re-?)fanged[)\]]$/, '');
 }
 
 function declaredHint(label) {
@@ -113,7 +122,7 @@ function normalizeField(value, hint) {
   let v = String(value || '').trim().replace(/^["'`]|["'`]$/g, '');
   if (!v) return null;
   if (hint === 'ip') {
-    const ep = v.replace(/\[\.\]/g, '.').match(/^((?:\d{1,3}\.){3}\d{1,3})[:|](\d{1,5})$/);
+    const ep = v.replace(/\[([.:])\]/g, '$1').match(/^((?:\d{1,3}\.){3}\d{1,3})[:|](\d{1,5})$/);
     if (ep) v = ep[1];
   }
   let n = normalizeCandidateValue(v, hint === 'hash' ? null : hint);
