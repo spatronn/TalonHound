@@ -5,7 +5,8 @@ Review date: 2026-12-24. Scope: the 39 `review_ready` reports frozen by id on 20
 The 21 older `failed` imports were left alone.
 
 Production went from `b67ba0c` to `2fcb360` (PR #151: `tl-candidates-v83`, `tl-type-resolver-v34`, `tl-table-v29`)
-and then to `6bb2c7c` (PR #152: `tl-ioc-source-structured-v3`). Backend and threat-library-worker share one image.
+then to `6bb2c7c` (PR #152: `tl-ioc-source-structured-v3`)
+and to `ce4db68` (PR #154: promotion evidence, `tl-vuln-grounding-v2`, `tl-publisher-entity-v2`). Backend and threat-library-worker share one image.
 No migrations.
 
 ## Method
@@ -38,7 +39,7 @@ No migrations.
 | Report | Publisher | Approved | Created | Existing | Context Only | Notes |
 |---|---|---|---|---|---|---|
 | 36313 | Trend Micro | 0 | 0 | 0 | 0 | no network or file indicators in the source (phone numbers only) |
-| 36315 | Elastic | 388 | 363 | 25 | 3 | refreshed: one lure URL now ends correctly; three Elastic sinkhole values are Context Only; Elastic DGA list extracted (370 domains); IBM list dismissed, not this report's package |
+| 36315 | Elastic | 390 | 363 | 27 | 3 | refreshed: one lure URL now ends correctly; three Elastic sinkhole values are Context Only; Elastic DGA list extracted (370 domains); IBM list dismissed, not this report's package |
 | 36317 | Securelist | 20 | 0 | 20 | 3 | configured MeshCentral C2 URL promoted |
 | 36321 | Unit 42 | 45 | 23 | 22 | 6 | refreshed: half-refanged redirect URL replaced by its correct form |
 | 36322 | HivePro | 107 | 2 | 105 | 0 |  |
@@ -49,7 +50,7 @@ No migrations.
 | 36328 | Check Point | 42 | 28 | 14 | 0 |  |
 | 36329 | Check Point | 75 | 68 | 7 | 9 | the clean side-load host obs-browser-page.exe is not a candidate (known gap) |
 | 36330 | Check Point | 9 | 4 | 5 | 0 |  |
-| 36333 | StepSecurity | 4 | 3 | 1 | 0 | 131.162.125.176 stays Context Only: promotion refused |
+| 36333 | StepSecurity | 5 | 3 | 2 | 0 | 131.162.125.176 promoted after PR #154 |
 | 36334 | Huntress | 3 | 1 | 2 | 1 | refreshed: +qurl.sh |
 | 36335 | Huntress | 23 | 9 | 14 | 1 | refreshed: +2 domains, certificate thumbprint no longer a file hash |
 | 36336 | DFIR Report | 10 | 1 | 9 | 10 | 10 Wasabi storage addresses Context Only |
@@ -69,41 +70,46 @@ No migrations.
 | 36350 | HivePro | 4 | 1 | 3 | 0 |  |
 | 36351 | HivePro | 12 | 12 | 0 | 0 | CSV pack was unsupported; extracted after PR #152 |
 | 36352 | Securelist | 0 | 0 | 0 | 2 | no publisher-asserted infrastructure; two values Context Only |
-| 36353 | StepSecurity | 24 | 13 | 11 | 9 | refreshed; Apiiro list extracted; failproxy.space promotion refused |
+| 36353 | StepSecurity | 25 | 13 | 12 | 9 | refreshed; Apiiro list extracted; failproxy.space promoted after PR #154 |
 | 36354 | HivePro | 1 | 0 | 1 | 0 |  |
 | 36355 | Microsoft | 24 | 0 | 24 | 0 |  |
 | 36356 | Recorded Future | 4 | 0 | 4 | 0 | 207.148.122.97 stays Context Only: promotion refused |
 | 36357 | Zscaler | 2 | 0 | 2 | 0 |  |
 | 36358 | CrowdStrike | 2 | 0 | 2 | 0 |  |
 | 36360 | HivePro | 20 | 0 | 20 | 0 |  |
-| **Total** | | 1057 | 614 | 443 | 63 | |
+| **Total** | | 1061 | 614 | 447 | 63 | |
 
 ## Promotion decisions
 
-Promoted: 36317 MeshCentral agent URL, 36323 two `cac.aspx` C2 URLs. The gate refused these because the publisher
-mentions them only in narrative, and they were not forced: 36315 vclreg.exe download URL, 36324 crystaldiskmark.org and
-stellarcloudhub1, 36333 131.162.125.176, 36353 failproxy.space, 36356 207.148.122.97. Similar narrative-only values in
-36315, 36324 and 36334 stay Context Only without a separate attempt.
+Promoted first: 36317 MeshCentral agent URL, 36323 two `cac.aspx` C2 URLs.
 
-## Final verified state (read-only, production, 2026-12-24 00:22 UTC)
+Promoted after PR #154, each with the publisher's evidence as corroboration: 36333 131.162.125.176 and 36353
+failproxy.space ("Block <value>" advice), 36315 linktrust1611.com and cdnbox7258.com payload URLs (the command downloads
+the file and runs it). All four values already had an IOC record, so no record was created.
+
+Still refused and not forced, because the publisher mentions them only in narrative: 36315 vclreg.exe download URL,
+36324 crystaldiskmark.org and stellarcloudhub1, 36356 207.148.122.97. Similar values in 36315, 36324 and 36334 stay
+Context Only without a separate attempt.
+
+## Final verified state (read-only, production, 2026-12-24 01:16 UTC)
 
 - 39/39 reports `ready/ready` with `finalized_at`, none superseded.
-- 1,057 approved rows -> 1,057 IOC records (614 created, 443 reused); 63 Context Only; 0 ignored; 0 pending actionable;
+- 1,061 approved rows -> 1,061 IOC records (614 created, 447 reused); 63 Context Only; 0 ignored; 0 pending actionable;
   0 approved rows without an IOC link; 0 orphan links; 0 value mismatches.
 - One duplicate IOC value, not from this batch: `https://185.161.251.58/navy.7z` (36324) is IOC 170720 and also an expired
   ThreatFox record, 1728118, from 2026-03-09.
 - Six linked packs: five extracted, one dismissed with a reason.
 - Outside the batch: 1,233 reports and 75,459 candidates have the same fingerprints as at the start. Finalize exceptions (7),
   Published Feed definitions (6), watchlist entries (14) and suppressions (18) are unchanged.
-- 32 new feed memberships in the window come from two scheduled feed imports; none is a batch IOC.
-- Both containers run revision `6bb2c7c`; `/readyz` 200. Rollback tags `rollback-b67ba0c` and `rollback-2fcb360`.
+- 32 new feed memberships in the window up to 00:22 UTC come from two scheduled feed imports; none is a batch IOC.
+- Both containers run revision `ce4db68`; `/readyz` 200. Rollback tags `rollback-b67ba0c`, `rollback-2fcb360` and
+  `rollback-6bb2c7c`.
+- Refreshing 36339, 36353 and 36357 unlinked the wrong threat actors "Field Effect" and "CyberStrikeAI" and the
+  placeholder `CVE-2026-XXXXX`; indicators and finalize times did not change.
 
 ## Open items
 
-- StepSecurity tells readers to block 131.162.125.176 (36333) and failproxy.space (36353), yet the promotion gate counts
-  both as narrative mentions. "Block <value>" wording is a candidate for the gate's publisher-assertion rules.
 - 36329: the SHA-256 of the clean side-load host obs-browser-page.exe is not a candidate.
 - 36327: the FTP location is kept as a host only. 36315: a second lure URL is split by a `cmd` variable.
-- AI entities, no supported edit path found: 36339 lists "Field Effect" and "CyberStrikeAI" as threat actors;
-  36353 and 36357 carry a placeholder `CVE-2026-XXXXX`.
+- Placeholder CVE entities remain on older reports outside this batch; a refresh of such a report removes them.
 - The certificate thumbprint of 36335 still exists as IOC 4181950, imported by a feed on 2026-12-09. No report links to it.
