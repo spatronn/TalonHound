@@ -17,6 +17,10 @@
  *   2. Summary clauses that attach the dropped name to a threat role
  *      ("associated with the 'X' campaign", "part of the X operation",
  *      "by the X group") are removed. Other mentions of the publisher stay.
+ *   3. A threat_actor entity the source only names as the one who reported the
+ *      activity ("initially reported by X") or as a tool ("X allows threat
+ *      actors to …") is dropped when no sentence gives it an actor role (v2;
+ *      batch 36313, Microsoft 36339).
  * Every other entity, including legitimate campaigns and actors named in the
  * source, is untouched. Subtractive only; the shared threat_entities row is
  * never deleted (callers unlink it from one report). No model call and no
@@ -25,7 +29,7 @@
 
 import { hostBrandLabel } from './extract/titleSelection.js';
 
-export const PUBLISHER_ENTITY_GROUNDING_VERSION = 'tl-publisher-entity-v1';
+export const PUBLISHER_ENTITY_GROUNDING_VERSION = 'tl-publisher-entity-v2';
 
 const THREAT_ROLE_TYPES = new Set(['campaign', 'threat_actor']);
 const ROLE_NOUNS = 'campaign|campaigns|operation|threat\\s+actor|actor|group|apt|gang|cluster|intrusion\\s+set|crew|activity\\s+cluster';
@@ -97,20 +101,57 @@ export function sourceStatesThreatRole(name, text) {
   return patterns.some((re) => re.test(String(text || '')));
 }
 
+function sourceSentences(document) {
+  const out = [];
+  for (const b of Array.isArray(document?.blocks) ? document.blocks : []) {
+    const rows = Array.isArray(b?.table?.rows) ? b.table.rows : Array.isArray(b?.rows) ? b.rows : [];
+    for (const row of rows) if (Array.isArray(row)) out.push(row.map((c) => String(c ?? '')).join(' | '));
+    out.push(...String(b?.text || '').split(/\n+|(?<=[.!?])\s+(?=["'(\u201c\p{Lu}\p{N}])/u));
+  }
+  return out;
+}
+
+/**
+ * The source names this only as the reporter of the activity or as a tool, and
+ * never in a sentence that could give it an actor role. A name the source does
+ * not mention, or mentions in any other way that acts, is left alone.
+ * @param {string} name
+ * @param {string[]} sentences
+ */
+export function sourceContradictsActorRole(name, sentences) {
+  const n = escapeRe(String(name || '').trim());
+  if (norm(name).length < 4) return false;
+  const named = new RegExp(`(?<![\\p{L}\\p{N}])${n}(?![\\p{L}\\p{N}])`, 'iu');
+  const mentions = sentences.filter((s) => named.test(s));
+  if (!mentions.length) return false;
+  const reporter = new RegExp(`\\b(?:reported|disclosed|documented|published|detailed)\\s+by\\s+(?:researchers\\s+(?:at|from)\\s+)?${n}(?![\\p{L}\\p{N}])`, 'iu');
+  const tool = new RegExp(`(?<![\\p{L}\\p{N}])${n}\\s+(?:allows|enables|lets|helps|gives)\\s+(?:threat\\s+actors|attackers|adversaries|operators)\\b`, 'iu');
+  if (!mentions.some((s) => reporter.test(s) || tool.test(s))) return false;
+  const actor = new RegExp(
+    `(?<![\\p{L}\\p{N}])${n}(?:['\u2019]s)?\\s+(?:${ROLE_NOUNS}|operators?|affiliates?|members?|ransomware|has|have|had|is|was|are|were|uses?|used|using|targets?|targeted|targeting|deploys?|deployed|attacks?|attacked|claims?|claimed|exploits?|exploited|compromised|stole|breached|launched|conducted)\\b` +
+    `|\\b(?:actors?|group|gang|attributed\\s+to|linked\\s+to|tied\\s+to|associated\\s+with|tracked\\s+as|known\\s+as|called|dubbed|(?:operated|used|conducted|launched|claimed|deployed|run|carried\\s+out)\\s+by)\\s+${QUOTE}${n}(?![\\p{L}\\p{N}])`, 'iu');
+  return !mentions.some((s) => actor.test(s));
+}
+
 /**
  * Entities whose name is the publisher identity in a threat role the source
- * never states.
+ * never states, and threat actors the source only names as a reporter or tool.
  * @param {Array<{ name?: string, entity_type?: string }>} entities
  * @param {{ report: object, document: object }} ctx
  */
 export function unsupportedPublisherEntities(entities, { report, document }) {
   const identity = publisherIdentity(report, document);
-  if (!identity.size) return [];
   const text = bodyText(document);
+  let sentences = null;
   return (entities || []).filter((e) => {
     if (!THREAT_ROLE_TYPES.has(String(e?.entity_type || '').toLowerCase())) return false;
     const key = norm(stripOrgSuffixes(e?.name));
-    if (!key || !identity.has(key)) return false;
+    if (!key) return false;
+    if (!identity.has(key)) {
+      if (String(e.entity_type).toLowerCase() !== 'threat_actor') return false;
+      sentences ??= sourceSentences(document);
+      return sourceContradictsActorRole(e.name, sentences);
+    }
     return !sourceStatesThreatRole(e.name, text);
   });
 }

@@ -331,6 +331,43 @@ function isDefangedCmdDownloadRun(candidate) {
     DEFANGED_TOKEN_RE.test(m[2]) && urlKey(m[2]) === target && m[3].toLowerCase() === m[1].toLowerCase()));
 }
 
+const DEFANGABLE_URL = String.raw`(?:h(?:tt|xx)ps?|https?\[:\])[^\s'"|;&<)]+`;
+/** `bitsadmin /transfer job <url> "file" … & "file"`: transferred, then run by the same command. */
+const BITSADMIN_RUN_RE = new RegExp(
+  String.raw`\bbitsadmin(?:\.exe)?\s+[^\n]{0,80}?\/transfer\b[^\n]{0,80}?\s["']?(${DEFANGABLE_URL})["']?\s+"?([^\s"&|]+)"?[^\n]{0,80}?&\s*(?:start\s+(?:""\s+)?|call\s+)?"?\2(?![\w.])`, 'gi');
+/** `(echo url <url>)|curl -K- … -o file & file`: the URL is piped in as curl configuration, then the file runs. */
+const CURL_CONFIG_RUN_RE = new RegExp(
+  String.raw`\becho[.\s]\s*url\s*=?\s*["']?(${DEFANGABLE_URL})["']?\)?\s*\|[^\n|]{0,80}?\bcurl(?:\.exe)?\s[^\n|]{0,160}?-K\s?-[^\n|]{0,160}?-o\s*"?([^\s"&|]+)"?\s*&{1,2}\s*(?:call\s+)?"?\2(?![\w.])`, 'gi');
+
+/** The same evidence as isDefangedCmdDownloadRun for the bitsadmin and piped-config command shapes. */
+function isDefangedWindowsTransferRun(candidate) {
+  if (typeOf(candidate) !== 'url') return false;
+  const target = urlKey(candidate?.normalized_value || candidate?.original_value);
+  const raws = [String(candidate?.evidence_text || ''), ...occurrencesOf(candidate).map((o) => String(o?.surrounding_text || ''))];
+  return Boolean(target) && raws.some((raw) => [BITSADMIN_RUN_RE, CURL_CONFIG_RUN_RE].some((re) =>
+    [...raw.matchAll(re)].some((m) => DEFANGED_TOKEN_RE.test(m[1]) && urlKey(m[1]) === target)));
+}
+
+/**
+ * The publisher tells readers to block this exact value ("Block 192.0.2.7 and
+ * search egress logs", "Block a.example, b.example and 192.0.2.7"). Only a
+ * sentence that opens with the imperative counts, and the value must be an
+ * item of its object list: "do not block X", "blocking X alone is not enough"
+ * and a value later in the sentence do not. Evidence for an analyst promotion
+ * only (corroboration still required), never membership, and never over a
+ * provider / benign policy (batch 36313: 36333, 36353).
+ */
+const BLOCK_ADVICE_RE = new RegExp(
+  String.raw`(?:^|[.!?:;]\s+|\n\s*)Block\s+(?:(?:all\s+)?(?:outbound\s+|egress\s+|network\s+)?(?:traffic|connections?|access|egress)\s+(?:to|from)\s+)?` +
+  String.raw`(?:the\s+)?(?:(?:C2|IP|IPs|domains?|hosts?|address(?:es)?|URLs?)\s+){0,2}` +
+  String.raw`(?:[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:,\s*(?:and\s+)?|\s+and\s+)){0,12}OBSERVABLE(?::\d+)?(?=$|[\s,.;)])(?!\s+(?:only\s+)?(?:if|unless)\b)`);
+
+function hasPublisherBlockAdvice(candidate) {
+  if (!['ip', 'ipv6', 'domain', 'url'].includes(typeOf(candidate))) return false;
+  const raws = [String(candidate?.evidence_text || ''), ...occurrencesOf(candidate).map((o) => String(o?.surrounding_text || ''))];
+  return raws.some((raw) => maskExactValue(raw, candidate?.normalized_value).some((m) => BLOCK_ADVICE_RE.test(m)));
+}
+
 function hasOperationalEvidence(candidate) {
   if (relationOf(candidate) === 'operational_malicious') return true;
   if (occurrencesOf(candidate).some((occ) => String(occ?.relation_marker || '') === 'operational')) return true;
@@ -610,7 +647,8 @@ export function classifyPromoteEligibility(candidate, opts = {}) {
   // and neither does a configuration slot (a config may point at a real service).
   const narrativeOperational = hasOperationalEvidence(candidate) ||
     (!providerPolicy && !negativePolicy &&
-      (hasPublisherRoleLabel(candidate) || hasExactUseStatement(candidate) || isDefangedCmdDownloadRun(candidate)));
+      (hasPublisherRoleLabel(candidate) || hasExactUseStatement(candidate) || isDefangedCmdDownloadRun(candidate) ||
+        isDefangedWindowsTransferRun(candidate) || hasPublisherBlockAdvice(candidate)));
   const configEvidence = !narrativeOperational && !providerPolicy && !negativePolicy &&
     hasMalwareConfigurationEvidence(candidate);
   const operational = narrativeOperational || configEvidence;
