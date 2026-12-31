@@ -11,13 +11,14 @@ import { getRedisUrl } from './lib/redis-url.js';
 import { createServiceLogger } from './lib/appLogger.js';
 import { getThreatLibraryQueueName, getThreatLibraryWorkerOptions } from './lib/threatLibrary/queueConfig.js';
 import { runThreatLibraryJob } from './lib/threatLibrary/jobRunner.js';
-import { parseJobMode, jobModeInvokesAi, isIocSourceJobMode, UnknownJobModeError } from './lib/threatLibrary/jobModes.js';
+import { parseJobMode, jobModeInvokesAi, isIocSourceJobMode, THREAT_LIBRARY_JOB_MODES, UnknownJobModeError } from './lib/threatLibrary/jobModes.js';
 import { updateJob, getReportById, updateReportStatus } from './lib/threatLibrary/store.js';
 import { createAuditLogService } from './lib/auditLogService.js';
 import { auditAnalysisOutcome } from './lib/threatLibrary/audit.js';
 import {
   dispatchQueuedThreatLibraryAnalyses,
   enqueueClaimedThreatLibraryJob,
+  reconcileStrandedReports,
   recoverInterruptedAnalysisJobs,
   resolveThreatLibraryWorkerConcurrency
 } from './lib/threatLibrary/analysisConcurrency.js';
@@ -26,7 +27,7 @@ import { createFencedDb } from './lib/threatLibrary/jobFence.js';
 import { getInferenceScheduler } from './lib/threatLibrary/ai/inferenceScheduler.js';
 import { probeQuarantinedCapacity } from './lib/threatLibrary/ai/capacityRecovery.js';
 import { maybeScheduleAutoRetry } from './lib/threatLibrary/autoRetry.js';
-import { buildRetryProgress } from './lib/threatLibrary/retryState.js';
+import { buildRetryProgress, isActiveAnalysisStatus } from './lib/threatLibrary/retryState.js';
 import { AI_FAILURE_CODES, aiFailure } from './lib/threatLibrary/ai/timeouts.js';
 import {
   STARTUP_RECOVERY_STATE_KEY,
@@ -237,11 +238,14 @@ worker.on('failed', async (job, err) => {
       const db = createFencedDb(pool, { jobId, ownerToken });
       const failedMode = String(job?.data?.jobType || job?.name || '');
       const report = await getReportById(pool, reportId);
-      if (!isIocSourceJobMode(failedMode) && report && report.analysis_status === 'analyzing') {
+      // Any active stage: a report left in extracting / matching has no job to finish it.
+      // A refresh keeps its report's prior status, which reconcileStrandedReports restores.
+      if (!isIocSourceJobMode(failedMode) && failedMode !== THREAT_LIBRARY_JOB_MODES.REFRESH_EXTRACTION
+          && report && isActiveAnalysisStatus(report.analysis_status)) {
         await updateReportStatus(db, reportId, {
           analysis_status: 'failed',
           import_status: 'failed',
-          failure_stage: 'analyzing',
+          failure_stage: report.analysis_status,
           failure_code: 'worker_failed',
           failure_reason: err?.message || 'Threat Library worker failed'
         });
@@ -346,6 +350,11 @@ const safetyTimer = setInterval(async () => {
     if (recovered.length) log.info('scheduler recovered', { recovered: recovered.length, source: 'safety_net' });
   } catch (err) {
     log.warn('failed to recover interrupted analyses', { error: err?.message, source: 'safety_net' });
+  }
+  try {
+    await reconcileStrandedReports(pool);
+  } catch (err) {
+    log.warn('failed to reconcile stranded reports', { error: err?.message, source: 'safety_net' });
   }
   // Quarantined AI capacity is probed even when no analysis is waiting, so a
   // provider that recovered frees its slot without manual action.

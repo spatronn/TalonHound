@@ -546,6 +546,11 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
     maxRelationships: synthesisBudget.maxRelationships
   });
   const partials = [];
+  /**
+   * Indexes of finished chunks. Progress counts these, never `partials`: a targeted
+   * re-ask adds a second answer for a chunk that is already finished.
+   */
+  const completedChunks = new Set();
   /** @type {object[]} */
   const timings = [];
   let aiCalls = 0;
@@ -556,7 +561,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
   const progressBase = () => ({
     stage: 'analyzing',
     analysis_chunks_total: chunks.length,
-    analysis_chunks_completed: partials.length,
+    analysis_chunks_completed: completedChunks.size,
     ai_calls: aiCalls,
     ai_needed_candidates: partition.toClassify.length,
     resolved_candidates: partition.explicit.length + partition.resolvedOther.length,
@@ -571,8 +576,8 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
     failChunk(AI_FAILURE_CODES.TOTAL_ANALYSIS_DEADLINE, undefined, {
       progress: {
         analysis_chunks_total: chunks.length,
-        analysis_chunks_completed: partials.length,
-        analysis_chunks_remaining: chunks.length - partials.length,
+        analysis_chunks_completed: completedChunks.size,
+        analysis_chunks_remaining: chunks.length - completedChunks.size,
         ai_calls: aiCalls,
         timing: timings,
         elapsed_ms: Date.now() - analysisStartedAt,
@@ -595,12 +600,19 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
     }
 
     const chunk = chunks[i];
+    // A targeted re-ask is follow-up work on a finished chunk, not chunk i of n again.
+    const position = run.targeted
+      ? { current_chunk: chunk.chunk_key, follow_up: true }
+      : { current_chunk: chunk.chunk_key, current_chunk_index: i + 1 };
+    // Its failure must not replace the chunk's completed checkpoint either.
+    const markFailed = run.targeted ? null : hooks.markChunkFailed;
     const cached = hooks.loadCompletedChunk && !run.noCache ? await hooks.loadCompletedChunk(chunk.chunk_key) : null;
     const cachedBlockIds = Array.isArray(cached?.block_ids) ? cached.block_ids : null;
     const sameBlocks =
       !cachedBlockIds || (cachedBlockIds.length === chunk.block_ids.length && cachedBlockIds.every((id, idx) => id === chunk.block_ids[idx]));
     if (cached?.ok && cached.value && cached.schema_version === THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION && sameBlocks) {
       partials.push(cached.value);
+      completedChunks.add(i);
       completedFromCache += 1;
       await hooks.onProgress?.({
         ...progressBase(),
@@ -615,13 +627,13 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
     if (hooks.partial && !run.targeted && !run.noCache && i > 0 && chunk.blocks?.length && chunk.blocks.every((b) => b.type === 'table')
         && !candidatesForChunk(partition.toClassify, chunk, false).length) {
       structuredChunksSkipped += 1;
+      completedChunks.add(i);
       return;
     }
 
     await hooks.onProgress?.({
       ...progressBase(),
-      current_chunk: chunk.chunk_key,
-      current_chunk_index: i + 1
+      ...position
     });
 
     const budget = outputBudget('chunk');
@@ -660,12 +672,11 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
           keepAlive: i < chunks.length - 1 ? '15m' : '5m',
           formatSchema,
           purpose: 'chunk',
-          progressExtra: { current_chunk: chunk.chunk_key, current_chunk_index: i + 1 },
+          progressExtra: position,
           onActivity: async () => {
             await hooks.onProgress?.({
               ...progressBase(),
-              current_chunk: chunk.chunk_key,
-              current_chunk_index: i + 1
+              ...position
             });
           }
         }
@@ -681,9 +692,8 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
       );
       const providerProgress = {
         ...progressBase(),
-        current_chunk: chunk.chunk_key,
-        current_chunk_index: i + 1,
-        analysis_chunks_remaining: chunks.length - partials.length,
+        ...position,
+        analysis_chunks_remaining: chunks.length - completedChunks.size,
         elapsed_ms: Date.now() - analysisStartedAt,
         active_elapsed_ms: Date.now() - analysisStartedAt - capacityWaitMs,
         ai_capacity_wait_ms: capacityWaitMs,
@@ -692,7 +702,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
       };
       if (err?.code === AI_FAILURE_CODES.TOTAL_ANALYSIS_DEADLINE) {
         const e = deadlineError();
-        await hooks.markChunkFailed?.(chunk, e.code, e.message, {
+        await markFailed?.(chunk, e.code, e.message, {
           schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION,
           timing: timings.filter((t) => t.chunk_key === chunk.chunk_key)
         });
@@ -705,7 +715,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
           err.details = [err.provider_error];
         }
       }
-      await hooks.markChunkFailed?.(chunk, err?.code || 'ai_failed', err?.message || 'chunk failed', {
+      await markFailed?.(chunk, err?.code || 'ai_failed', err?.message || 'chunk failed', {
         schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION,
         validation_details: err?.details || [],
         timing: timings.filter((t) => t.chunk_key === chunk.chunk_key)
@@ -731,13 +741,12 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
 
     const chunkProgress = (extra = {}) => ({
       ...progressBase(),
-      current_chunk: chunk.chunk_key,
-      current_chunk_index: i + 1,
+      ...position,
       ...extra
     });
     const failureProgress = () =>
       chunkProgress({
-        analysis_chunks_remaining: chunks.length - partials.length,
+        analysis_chunks_remaining: chunks.length - completedChunks.size,
         elapsed_ms: Date.now() - analysisStartedAt,
         active_elapsed_ms: Date.now() - analysisStartedAt - capacityWaitMs,
         ai_capacity_wait_ms: capacityWaitMs,
@@ -765,7 +774,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
             keepAlive: '5m',
             formatSchema: schema,
             purpose: kind,
-            progressExtra: { current_chunk: chunk.chunk_key, current_chunk_index: i + 1 },
+            progressExtra: position,
             onActivity: async () => {
               await hooks.onProgress?.(chunkProgress({ [activityFlag]: true }));
             }
@@ -785,7 +794,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
         );
         if (err?.code === AI_FAILURE_CODES.TOTAL_ANALYSIS_DEADLINE) {
           const e = deadlineError();
-          await hooks.markChunkFailed?.(chunk, e.code, e.message, {
+          await markFailed?.(chunk, e.code, e.message, {
             schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION,
             raw_output_sample: formatOutputSamples(samples),
             timing: timings.filter((t) => t.chunk_key === chunk.chunk_key)
@@ -799,7 +808,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
             err.details = [err.provider_error];
           }
         }
-        await hooks.markChunkFailed?.(chunk, err?.code || 'ai_failed', err?.message || `${kind} failed`, {
+        await markFailed?.(chunk, err?.code || 'ai_failed', err?.message || `${kind} failed`, {
           schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION,
           validation_details: err?.details || [],
           raw_output_sample: formatOutputSamples(samples),
@@ -892,7 +901,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
         rejected: processed.rejected,
         progress: failureProgress()
       });
-      await hooks.markChunkFailed?.(chunk, err.code, err.message, {
+      await markFailed?.(chunk, err.code, err.message, {
         schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION,
         validation_details: processed.details || [],
         raw_output_sample: formatOutputSamples(samples),
@@ -903,7 +912,10 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
     }
 
     partials.push(processed.value);
-    if (!run.targeted) completedNow += 1;
+    if (!run.targeted) {
+      completedNow += 1;
+      completedChunks.add(i);
+    }
     await (run.targeted ? null : hooks.saveChunkResult)?.(chunk, processed.value, {
       schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION,
       rejected_items: processed.rejected || [],
@@ -912,8 +924,7 @@ export async function analyzeThreatDocument(settings, input, hooks = {}) {
     });
     await hooks.onProgress?.({
       ...progressBase(),
-      current_chunk: chunk.chunk_key,
-      current_chunk_index: i + 1,
+      ...position,
       repair_attempted: repairAttempted,
       recovery_attempted: recoveryAttempted
     });

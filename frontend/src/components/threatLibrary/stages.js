@@ -120,10 +120,10 @@ export function statusLabel(report) {
     const p = report?.analysis_progress || {};
     if (p.ai_capacity_waiting) return 'Waiting for AI capacity';
     if (p.analysis_chunks_total && p.current_chunk_index) {
-      return `Analyzing ${p.current_chunk_index}/${p.analysis_chunks_total}`;
+      return `Analyzing ${Math.min(p.current_chunk_index, p.analysis_chunks_total)}/${p.analysis_chunks_total}`;
     }
     if (p.analysis_chunks_total && p.analysis_chunks_completed != null) {
-      return `Analyzing ${p.analysis_chunks_completed}/${p.analysis_chunks_total}`;
+      return `Analyzing ${Math.min(p.analysis_chunks_completed, p.analysis_chunks_total)}/${p.analysis_chunks_total}`;
     }
     return 'Analyzing';
   }

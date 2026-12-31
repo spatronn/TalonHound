@@ -214,7 +214,7 @@ function ProgressChecklist({ report, job }) {
     const current = progress.current_chunk_index;
     const parts = [];
     if (total && current) parts.push(`Chunk ${current} of ${total}`);
-    else if (total != null && done != null) parts.push(`${done} / ${total} sections complete`);
+    else if (total != null && done != null) parts.push(`${Math.min(done, total)} / ${total} sections complete`);
     // While queued for an AI slot no provider request is open: no "activity" to report.
     if (progress.last_provider_activity_at && !progress.ai_capacity_waiting) {
       const ago = Math.max(0, Math.round((Date.now() - new Date(progress.last_provider_activity_at).getTime()) / 1000));
@@ -223,6 +223,7 @@ function ProgressChecklist({ report, job }) {
     const capacityNote = describeAiCapacityWait(progress);
     if (capacityNote) parts.unshift(capacityNote);
     else if (Number(progress.ai_capacity_wait_ms) >= 1000) parts.push(`Waited ${Math.round(Number(progress.ai_capacity_wait_ms) / 1000)}s for AI capacity`);
+    if (progress.follow_up) parts.push('Re-checking unanswered candidates');
     if (progress.synthesizing) parts.push('Synthesizing final summary');
     if (progress.repairing) parts.push('Repairing model output');
     if (Number.isFinite(Number(progress.ai_calls)) && Number(progress.ai_calls) > 0) parts.push(`AI calls: ${Number(progress.ai_calls)}`);

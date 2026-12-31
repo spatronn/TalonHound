@@ -881,7 +881,7 @@ export async function runAnalysisPipeline(pool, ctx, deps = {}) {
           schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION,
           extraction_diagnostics: compactExtractionDiagnostics(extractionDiagnostics),
           analysis_chunks_total: aiMeta?.chunks_total ?? null,
-          analysis_chunks_completed: aiMeta?.chunks_total ?? null,
+          analysis_chunks_completed: aiMeta?.chunks_completed ?? aiMeta?.chunks_total ?? null,
           ai_calls: aiMeta?.ai_calls ?? null,
           ai_needed_candidates: aiMeta?.ai_needed_candidates ?? null,
           elapsed_ms: aiMeta?.elapsed_ms ?? null,

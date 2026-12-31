@@ -227,6 +227,26 @@ test('active deadline excludes capacity wait: a call queued longer than the rema
   }
 });
 
+test('a caller deadline extended by earlier capacity waits is honoured, not capped by the wall clock', async () => {
+  const ollama = await startMockOllama({ capacity: 1, plan: () => ({ promptEvalMs: 10, genMs: 50 }) });
+  try {
+    const p = policy({ total_analysis_timeout_ms: 5000 });
+    // The run started 6 s ago and waited 4 s for capacity in earlier calls: 3 s of active time are left.
+    const analysisStartedAt = Date.now() - 6000;
+    const res = await callAiProvider(settings(ollama.baseUrl), MSG, {
+      policy: p,
+      analysisStartedAt,
+      callDeadlineAt: analysisStartedAt + 5000 + 4000
+    });
+    assert.ok(res.text.length > 0);
+    // Without a caller deadline the wall-clock ceiling still applies.
+    const err = await callAiProvider(settings(ollama.baseUrl), MSG, { policy: p, analysisStartedAt }).catch((e) => e);
+    assert.equal(err.code, AI_FAILURE_CODES.TOTAL_ANALYSIS_DEADLINE);
+  } finally {
+    await ollama.close();
+  }
+});
+
 test('residual provider contention while holding the slot is detected and reported', async () => {
   // capacity 1 provider, but a request from "outside TalonHound" (no scheduler) occupies it.
   const ollama = await startMockOllama({ capacity: 1, plan: (r) => (r.user === 'external' ? { promptEvalMs: 10, genMs: 200 } : { promptEvalMs: 10, genMs: 20 }) });

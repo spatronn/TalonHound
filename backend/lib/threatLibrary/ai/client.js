@@ -669,10 +669,11 @@ async function executeProviderCall(settings, messages, hooks, ctx) {
   const analysisStartedAt = hooks.analysisStartedAt || Date.now();
   const globalDeadlineAt = analysisStartedAt + policy.total_analysis_timeout_ms;
   const hookedDeadline = Number(hooks.callDeadlineAt);
-  // Deadlines measure active time: this call's capacity wait is added back.
+  // Deadlines measure active time: this call's capacity wait is added back. The
+  // caller's deadline already includes the waits of its earlier calls, so it is not
+  // capped by the wall-clock one.
   const activeDeadlineAt =
-    (Number.isFinite(hookedDeadline) && hookedDeadline > 0 ? Math.min(globalDeadlineAt, hookedDeadline) : globalDeadlineAt) +
-    slotWaitMs;
+    (Number.isFinite(hookedDeadline) && hookedDeadline > 0 ? hookedDeadline : globalDeadlineAt) + slotWaitMs;
   const requestStartedAt = Date.now();
   const executionDeadlineAt = requestStartedAt + policy.provider_execution_timeout_ms;
   const totalDeadlineAt = Math.min(activeDeadlineAt, executionDeadlineAt);

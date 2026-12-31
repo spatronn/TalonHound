@@ -10,7 +10,7 @@
 
 import { createServiceLogger } from '../appLogger.js';
 import { getThreatLibraryJobOptions } from './queueConfig.js';
-import { getAiSettings, updateJob, updateReportStatus } from './store.js';
+import { getAiSettings, restoreReportStatus, updateJob, updateReportStatus } from './store.js';
 import { ALL_THREAT_LIBRARY_JOB_MODES, THREAT_LIBRARY_JOB_MODES, isIocSourceJobMode } from './jobModes.js';
 import { JOB_OWNER_STALE_MS } from './jobOwnership.js';
 
@@ -46,6 +46,13 @@ export const REPORT_PIPELINE_JOB_TYPES = Object.freeze([
   THREAT_LIBRARY_JOB_MODES.REFRESH_EXTRACTION
 ]);
 const REPORT_JOB_LOCK_NAMESPACE = 'threat-library.report_pipeline_job';
+/**
+ * How long a report may sit in an active status with no queued or running
+ * pipeline job before it counts as stranded. Import, Retry and maintenance
+ * write the report and its job within milliseconds of each other.
+ */
+export const STRANDED_REPORT_GRACE_MS = 10 * 60_000;
+const ACTIVE_REPORT_STATUSES = Object.freeze(['pending', 'fetching', 'extracting', 'analyzing', 'matching']);
 const LIVE_BULLMQ_STATES = new Set(['active', 'waiting', 'delayed', 'paused', 'waiting-children']);
 
 export class AnalysisConcurrencySettingError extends Error {
@@ -383,6 +390,22 @@ export async function queueThreatLibraryAnalysis(pool, queue, input) {
   return { jobRow, dispatch: result };
 }
 
+/** Run `fn` in one transaction, so a job and its report change status together. */
+async function inTransaction(pool, fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 /**
  * Re-queue interrupted claimed/running jobs so a crash cannot permanently
  * consume a concurrency slot.
@@ -427,28 +450,34 @@ export async function recoverInterruptedAnalysisJobs(pool, opts = {}) {
       const interruptions = owned ? priorInterruptions + 1 : priorInterruptions;
       if (owned && interruptions > MAX_OWNER_DEATH_REQUEUES) {
         const reason = 'Worker process died while this job was running, and the interruption limit was reached. The job was not queued again.';
-        await pool.query(
-          `UPDATE threat_library_jobs
-           SET status = 'failed',
-               stage = 'failed',
-               bullmq_job_id = NULL,
-               owner_token = NULL,
-               heartbeat_at = NULL,
-               finished_at = NOW(),
-               error_message = $2,
-               progress = jsonb_set(COALESCE(progress, '{}'::jsonb), '{worker_interruptions}', to_jsonb($3::int), true)
-           WHERE id = $1 AND status = 'running'`,
-          [row.id, reason, interruptions]
-        );
-        if (!isIocSourceJobMode(row.job_type)) {
-          await updateReportStatus(pool, row.report_id, {
-            analysis_status: 'failed',
-            import_status: 'failed',
-            failure_stage: 'candidates',
-            failure_code: 'worker_interrupted',
-            failure_reason: reason
-          });
-        }
+        const failed = await inTransaction(pool, async (client) => {
+          const res = await client.query(
+            `UPDATE threat_library_jobs
+             SET status = 'failed',
+                 stage = 'failed',
+                 bullmq_job_id = NULL,
+                 owner_token = NULL,
+                 heartbeat_at = NULL,
+                 finished_at = NOW(),
+                 error_message = $2,
+                 progress = jsonb_set(COALESCE(progress, '{}'::jsonb), '{worker_interruptions}', to_jsonb($3::int), true)
+             WHERE id = $1 AND status = 'running'
+               AND COALESCE(heartbeat_at, started_at, created_at) < NOW() - ($4::int * INTERVAL '1 millisecond')`,
+            [row.id, reason, interruptions, staleMs]
+          );
+          if (!res.rowCount) return false;
+          if (!isIocSourceJobMode(row.job_type)) {
+            await updateReportStatus(client, row.report_id, {
+              analysis_status: 'failed',
+              import_status: 'failed',
+              failure_stage: 'candidates',
+              failure_code: 'worker_interrupted',
+              failure_reason: reason
+            });
+          }
+          return true;
+        });
+        if (!failed) continue;
         recovered.push({ jobId: row.id, reportId: row.report_id, reason: 'worker_interruptions_exhausted' });
         log.info('stale analysis failed after repeated worker death', {
           jobId: row.id,
@@ -457,25 +486,29 @@ export async function recoverInterruptedAnalysisJobs(pool, opts = {}) {
         });
         continue;
       }
-      const res = await pool.query(
-        `UPDATE threat_library_jobs
-         SET status = 'queued',
-             bullmq_job_id = NULL,
-             stage = 'queued',
-             owner_token = NULL,
-             heartbeat_at = NULL,
-             error_message = 'recovered after interrupted analysis',
-             progress = jsonb_set(COALESCE(progress, '{}'::jsonb), '{worker_interruptions}', to_jsonb($3::int), true)
-         WHERE id = $1 AND status = 'running'
-           AND (owner_token IS NULL
-             OR COALESCE(heartbeat_at, started_at, created_at) < NOW() - ($2::int * INTERVAL '1 millisecond'))`,
-        [row.id, staleMs, interruptions]
-      );
-      if (!res.rowCount) continue;
-      await updateReportStatus(pool, row.report_id, {
-        analysis_status: 'pending',
-        import_status: 'processing'
+      const requeued = await inTransaction(pool, async (client) => {
+        const res = await client.query(
+          `UPDATE threat_library_jobs
+           SET status = 'queued',
+               bullmq_job_id = NULL,
+               stage = 'queued',
+               owner_token = NULL,
+               heartbeat_at = NULL,
+               error_message = 'recovered after interrupted analysis',
+               progress = jsonb_set(COALESCE(progress, '{}'::jsonb), '{worker_interruptions}', to_jsonb($3::int), true)
+           WHERE id = $1 AND status = 'running'
+             AND (owner_token IS NULL
+               OR COALESCE(heartbeat_at, started_at, created_at) < NOW() - ($2::int * INTERVAL '1 millisecond'))`,
+          [row.id, staleMs, interruptions]
+        );
+        if (!res.rowCount) return false;
+        await updateReportStatus(client, row.report_id, {
+          analysis_status: 'pending',
+          import_status: 'processing'
+        });
+        return true;
       });
+      if (!requeued) continue;
       recovered.push({ jobId: row.id, reportId: row.report_id, reason: owned ? 'owner_heartbeat_stale' : 'interrupted_running' });
       log.info('stale analysis recovered', {
         jobId: row.id,
@@ -495,6 +528,73 @@ export async function recoverInterruptedAnalysisJobs(pool, opts = {}) {
     }
   }
   return recovered;
+}
+
+const STRANDED_REPORT_SQL = `
+  FROM threat_reports r
+  WHERE r.analysis_status = ANY($1::text[])
+    AND r.deleted_at IS NULL
+    AND r.superseded_by_report_id IS NULL
+    AND r.updated_at < NOW() - ($2::int * INTERVAL '1 millisecond')
+    AND NOT EXISTS (
+      SELECT 1 FROM threat_library_jobs j
+      WHERE j.report_id = r.id AND j.status = ANY($3::text[]) AND j.job_type = ANY($4::text[])
+    )`;
+
+/**
+ * Give a report that is still shown as processing, but has no queued or running
+ * pipeline job, a terminal status. Job recovery starts from job rows and cannot
+ * see it. A maintenance job's report returns to the status it had; any other
+ * becomes failed, which Retry can resume from its stored candidates and
+ * checkpoints. Nothing but the status and failure columns is written.
+ *
+ * @param {import('pg').Pool} pool
+ * @param {{ graceMs?: number }} [opts]
+ * @returns {Promise<{ reportId: number, status: string }[]>}
+ */
+export async function reconcileStrandedReports(pool, opts = {}) {
+  const graceMs = Number(opts.graceMs) > 0 ? Number(opts.graceMs) : STRANDED_REPORT_GRACE_MS;
+  const params = [ACTIVE_REPORT_STATUSES, graceMs, OCCUPIED_JOB_STATUSES, REPORT_PIPELINE_JOB_TYPES];
+  const { rows } = await pool.query(`SELECT r.id ${STRANDED_REPORT_SQL} ORDER BY r.id LIMIT 50`, params);
+  const settled = [];
+  for (const { id } of rows) {
+    const status = await inTransaction(pool, async (client) => {
+      // Same lock as createExclusivePipelineJob, then the same test again.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), $2::int)', [
+        REPORT_JOB_LOCK_NAMESPACE,
+        Number(id) % 2147483647
+      ]);
+      const { rows: still } = await client.query(
+        `SELECT r.id, r.analysis_status, r.analysis_progress, r.failure_code, r.failure_reason
+         ${STRANDED_REPORT_SQL} AND r.id = $5 FOR UPDATE OF r`,
+        [...params, id]
+      );
+      const report = still[0];
+      if (!report) return null;
+      const { rows: jobs } = await client.query(
+        `SELECT progress FROM threat_library_jobs
+         WHERE report_id = $1 AND job_type = ANY($2::text[]) ORDER BY id DESC LIMIT 1`,
+        [id, REPORT_PIPELINE_JOB_TYPES]
+      );
+      const restore = restoreStatusForCancelledJobs(jobs);
+      if (restore) {
+        const restored = await restoreReportStatus(client, id, restore, report.analysis_progress);
+        return restored?.analysis_status || restore.analysis_status;
+      }
+      await updateReportStatus(client, id, {
+        analysis_status: 'failed',
+        import_status: 'failed',
+        failure_stage: report.analysis_status,
+        failure_code: report.failure_code || 'worker_interrupted',
+        failure_reason: report.failure_reason || 'The analysis stopped without recording a result. Retry resumes it.'
+      });
+      return 'failed';
+    });
+    if (!status) continue;
+    settled.push({ reportId: id, status });
+    log.warn('report had an active status but no live job', { reportId: id, status });
+  }
+  return settled;
 }
 
 /**

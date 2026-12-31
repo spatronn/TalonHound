@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { analyzeThreatDocument, buildAnalysisChunks, computeAiCoverage, unansweredCandidates } from './analyze.js';
 import { createCanonicalDocument } from '../canonicalDocument.js';
 import { AI_FAILURE_CODES } from './timeouts.js';
+import { THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION } from './contract.js';
 import { buildAiProvenance, fetchModelIdentity, promptFingerprint } from './modelIdentity.js';
 
 const settings = {
@@ -244,4 +245,115 @@ test('provenance records prompts, settings and what was missed', () => {
   assert.equal(p.inference.context_length, 32768);
   assert.equal(p.inference.max_prompt_eval_count, 1200);
   assert.equal(p.chunk_failures.length, 1);
+});
+
+/** Several chunks; the first leaves host-0 unanswered, so it is asked about once more. */
+function followUpRun(onFollowUp, extra = {}) {
+  const document = doc(8);
+  const chunks = buildAnalysisChunks(document, { maxInputChars: 12000 });
+  const candidates = [candidate('host-0.example', chunks[0].block_ids[0])];
+  const progress = [];
+  const marked = [];
+  let calls = 0;
+  const run = analyzeThreatDocument(settings, { document, candidates }, hooksWith(async (s, m, h) => {
+    if (h.purpose !== 'chunk') {
+      await h.onActivity();
+      return ok();
+    }
+    calls += 1;
+    await h.onActivity();
+    return calls > chunks.length ? onFollowUp(chunks) : ok();
+  }, {
+    partial: { tolerate: () => true },
+    onProgress: async (p) => { progress.push(p); },
+    markChunkFailed: async (chunk, code) => { marked.push([chunk.chunk_key, code]); },
+    ...extra
+  }));
+  return { run, chunks, progress, marked };
+}
+
+const assertBounded = (progress, total) => {
+  assert.ok(progress.length > 0);
+  let previous = 0;
+  for (const p of progress) {
+    assert.equal(p.analysis_chunks_total, total);
+    assert.ok(p.analysis_chunks_completed <= total, `${p.analysis_chunks_completed}/${total}`);
+    assert.ok(p.analysis_chunks_completed >= previous, 'completed chunks never go back');
+    if (p.current_chunk_index != null) assert.ok(p.current_chunk_index <= total);
+    previous = p.analysis_chunks_completed;
+  }
+};
+
+test('progress stays at n/n while a finished chunk is asked again and during synthesis (36390: 9/8)', async () => {
+  const { run, chunks, progress } = followUpRun((c) => ok(payload([update('host-0.example', c[0].block_ids[0])])));
+  const res = await run;
+  assert.equal(res.meta.targeted_retries, 1);
+  assert.equal(res.meta.coverage.unanswered, 0, 'the follow-up answer is still used');
+  assertBounded(progress, chunks.length);
+  const followUp = progress.filter((p) => p.follow_up);
+  assert.ok(followUp.length > 0);
+  assert.ok(followUp.every((p) => p.analysis_chunks_completed === chunks.length && p.current_chunk_index === undefined));
+  const synth = progress.filter((p) => p.synthesizing);
+  assert.ok(synth.length > 0);
+  assert.ok(synth.every((p) => p.analysis_chunks_completed === chunks.length));
+});
+
+test('a failed follow-up keeps the finished chunk finished: no failed checkpoint, no failure in the result', async () => {
+  const { run, chunks, progress, marked } = followUpRun(() => { throw boom(AI_FAILURE_CODES.FIRST_TOKEN_TIMEOUT); });
+  const res = await run;
+  assert.deepEqual(marked, []);
+  assert.deepEqual(res.meta.chunk_failures, []);
+  assert.equal(res.meta.chunks_completed, chunks.length);
+  assertBounded(progress, chunks.length);
+});
+
+test('a follow-up failure that stops the run reports n/n with nothing remaining', async () => {
+  const { run, chunks, marked } = followUpRun(() => { throw boom(AI_FAILURE_CODES.PROVIDER_UNREACHABLE); }, { partial: { tolerate: () => false } });
+  await assert.rejects(run, (err) => {
+    assert.equal(err.progress.analysis_chunks_completed, chunks.length);
+    assert.equal(err.progress.analysis_chunks_remaining, 0);
+    return true;
+  });
+  assert.deepEqual(marked, [], 'the automatic retry finds every checkpoint');
+});
+
+test('a chunk retried after a failure counts once; cached chunks and table-only chunks count', async () => {
+  const document = doc(8);
+  const chunks = buildAnalysisChunks(document, { maxInputChars: 12000 });
+  assert.ok(chunks.length >= 3);
+  const cachedValue = JSON.parse(payload());
+  const progress = [];
+  let calls = 0;
+  await analyzeThreatDocument(settings, { document, candidates: [] }, hooksWith(async (s, m, h) => {
+    if (h.purpose !== 'chunk') return ok();
+    calls += 1;
+    if (calls === 1) throw boom();
+    return ok();
+  }, {
+    partial: { tolerate: () => true },
+    loadCompletedChunk: async (key) => (key === chunks[0].chunk_key
+      ? { ok: true, value: cachedValue, schema_version: THREAT_LIBRARY_SEMANTIC_SCHEMA_VERSION, block_ids: chunks[0].block_ids }
+      : null),
+    onProgress: async (p) => { progress.push(p); }
+  }));
+  assertBounded(progress, chunks.length);
+  assert.equal(progress[0].analysis_chunks_completed, 1, 'the cached chunk');
+  assert.equal(progress.at(-1).analysis_chunks_completed, chunks.length);
+
+  const table = (id) => ({ id, type: 'table', text: `Indicator\nsha ${'a'.repeat(3000)}`, table: { headers: ['Indicator'], rows: [['x']] } });
+  const tables = createCanonicalDocument({ title: 'T', language: 'en', blocks: [
+    { id: 'p0', type: 'paragraph', text: `Intro ${'y'.repeat(3000)}` },
+    { id: 't0', type: 'table', ...table('t0') },
+    { id: 't1', type: 'table', ...table('t1') },
+    { id: 'p1', type: 'paragraph', text: `End ${'y'.repeat(3000)}` }
+  ] });
+  const tableChunks = buildAnalysisChunks(tables, { maxInputChars: 4000 });
+  const seen = [];
+  const res = await analyzeThreatDocument({ ...settings, max_input_chars: 4000 }, { document: tables, candidates: [] }, hooksWith(async () => ok(), {
+    partial: { tolerate: () => true },
+    onProgress: async (p) => { seen.push(p); }
+  }));
+  assert.ok(res.meta.chunks_skipped_structured > 0);
+  assertBounded(seen, tableChunks.length);
+  assert.equal(seen.at(-1).analysis_chunks_completed, tableChunks.length);
 });
