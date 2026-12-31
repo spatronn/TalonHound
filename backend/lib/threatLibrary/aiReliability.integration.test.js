@@ -1,5 +1,7 @@
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import { recordWorkerFailure } from './workerFailure.js';
 import crypto from 'node:crypto';
 import pg from 'pg';
 import {
@@ -242,6 +244,94 @@ test('recovery is one transaction: when the report update fails, the job is not 
   await assert.rejects(recoverInterruptedAnalysisJobs(breaking, { getJobState: async () => null }), /connection lost/);
   assert.equal((await pool.query(`SELECT status FROM threat_library_jobs WHERE id = $1`, [job.id])).rows[0].status, 'running');
   assert.deepEqual((await recoverInterruptedAnalysisJobs(pool, { getJobState: async () => null })).map((r) => r.jobId), [job.id]);
+});
+
+// --------------------------------------------------- worker failure handler
+// threat-library-worker.js `worker.on('failed')` calls recordWorkerFailure.
+
+async function ownedJob(status, jobType = 'analyze') {
+  const { report } = await newReport(status);
+  const job = await createJob(pool, { reportId: report.id, jobType });
+  const ownerToken = crypto.randomUUID();
+  await claimJobOwnership(pool, { jobId: job.id, ownerToken, bullmqJobId: `wf-${job.id}` });
+  await pool.query('UPDATE threat_reports SET analysis_status = $2 WHERE id = $1', [report.id, status]);
+  return { reportId: report.id, jobId: job.id, ownerToken, mode: jobType, error: new Error('job stalled more than allowable limit') };
+}
+const failureState = async (f) => (await pool.query(
+  `SELECT r.analysis_status, r.failure_code, r.failure_stage, r.failure_reason, j.status AS job_status, j.stage AS job_stage, j.error_message
+   FROM threat_reports r JOIN threat_library_jobs j ON j.report_id = r.id WHERE j.id = $1`, [f.jobId])).rows[0];
+
+test('worker failure: a report in any active stage fails with its job, keeps its candidates and can be retried', opts, async () => {
+  for (const stage of ['pending', 'extracting', 'analyzing', 'matching']) {
+    const f = await ownedJob(stage);
+    const before = await candidateSnapshot(f.reportId);
+    const audited = [];
+    const out = await recordWorkerFailure(pool, f, { auditService: { auditLog: async (e) => audited.push(e) } });
+    assert.deepEqual(out, { recorded: true, report_failed: true }, stage);
+    const row = await failureState(f);
+    assert.equal(row.analysis_status, 'failed', stage);
+    assert.equal(row.failure_code, 'worker_failed');
+    assert.equal(row.failure_stage, stage);
+    assert.equal(row.failure_reason, 'job stalled more than allowable limit');
+    assert.equal(row.job_status, 'failed');
+    assert.equal(audited.length, 1);
+    assert.deepEqual(await candidateSnapshot(f.reportId), before);
+    // The report holds no live job, so Retry can create one.
+    const retry = await createExclusivePipelineJob(pool, { reportId: f.reportId, jobType: 'analyze' });
+    assert.ok(retry?.job?.id || retry?.id, `${stage}: retry job created`);
+  }
+});
+
+test('worker failure: a delivery that never owned the job, or lost it, writes nothing', opts, async () => {
+  const f = await ownedJob('analyzing');
+  const before = await failureState(f);
+  assert.deepEqual(await recordWorkerFailure(pool, { ...f, ownerToken: undefined }), { recorded: false, reason: 'not_owner' });
+  assert.deepEqual(await failureState(f), before);
+  await pool.query('UPDATE threat_library_jobs SET owner_token = $2 WHERE id = $1', [f.jobId, crypto.randomUUID()]);
+  assert.deepEqual(await recordWorkerFailure(pool, f), { recorded: false, reason: 'job_ownership_lost' });
+  assert.deepEqual(await failureState(f), before);
+});
+
+test('worker failure: a finished report, a refresh and a linked-source job keep the report status', opts, async () => {
+  for (const [status, mode, stage] of [
+    ['review_required', 'analyze', 'analyzing'],
+    ['extracting', 'refresh_extraction', 'analyzing'],
+    ['analyzing', 'inspect_ioc_source', 'inspect_ioc_source']
+  ]) {
+    const f = await ownedJob(status, mode);
+    assert.deepEqual(await recordWorkerFailure(pool, f), { recorded: true, report_failed: false }, mode);
+    const row = await failureState(f);
+    assert.equal(row.analysis_status, status, mode);
+    assert.equal(row.failure_code, null);
+    assert.equal(row.job_status, 'failed');
+    assert.equal(row.job_stage, stage);
+  }
+});
+
+test('worker failure: report and job change together; a failed job update leaves the report as it was', opts, async () => {
+  const f = await ownedJob('matching');
+  const breaking = {
+    query: (...a) => pool.query(...a),
+    async connect() {
+      const client = await pool.connect();
+      return {
+        query: (sql, params) => (/UPDATE threat_library_jobs/.test(String(sql?.text || sql)) ? Promise.reject(new Error('connection lost')) : client.query(sql, params)),
+        release: () => client.release()
+      };
+    }
+  };
+  await assert.rejects(recordWorkerFailure(breaking, f), /connection lost/);
+  const row = await failureState(f);
+  assert.equal(row.analysis_status, 'matching');
+  assert.equal(row.job_status, 'running', 'recovery still owns the outcome');
+});
+
+test('worker failure: the worker process records failures through this function', () => {
+  const src = fs.readFileSync(new URL('../../threat-library-worker.js', import.meta.url), 'utf8');
+  const handler = src.slice(src.indexOf("worker.on('failed'"), src.indexOf('async function requeueAfterShutdown'));
+  assert.match(handler, /recordWorkerFailure\(pool, \{/);
+  assert.match(handler, /ownerByDelivery\.get\(/);
+  assert.match(handler, /releaseSlotAndDispatch\('worker_failed'/);
 });
 
 test('stranded report: an active status with no live job becomes retryable; live, recent and terminal reports are untouched', opts, async () => {

@@ -20,8 +20,8 @@ import { isVictimListingRowLabel, TABLE_SEMANTICS_VERSION } from './tableSemanti
 import { looksDefanged, refangObservable, refangTextForExtraction } from './defang.js';
 
 test('review queue 35960 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v84');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v29');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v85');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v30');
 });
 
 function extract(blocks) {

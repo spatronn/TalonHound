@@ -137,8 +137,13 @@ function embeddedAbsoluteUrl(token) {
  * the victims they impersonate; it is no breached-organization listing.
  * v29 (review batch 36313-36360): "kit-a, kit-b (all [.]surge[.]sh)" lists one
  * full hostname per name.
+ * v30 (review batch 36361-36391): a digest column whose header says the value is
+ * wrapped ("SHA-256 (Continuous hash, wrapped for display)") lists one digest
+ * per cell even when the break falls at 32 characters; a record table whose
+ * first row was marked up as its header ("SHA-256 Hash | <64 hex>") keeps that
+ * row's value.
  */
-export const TABLE_SEMANTICS_VERSION = 'tl-table-v29';
+export const TABLE_SEMANTICS_VERSION = 'tl-table-v30';
 
 /** "0x" + exactly an MD5 run, as one whole token (v19). 40 / 64 hex are EVM values. */
 export const HEX_LITERAL_DIGEST_RE = /^0x([0-9a-f]{32})$/i;
@@ -884,6 +889,9 @@ export function joinWrappedCellValue(text, declared = null, opts = {}) {
   return null;
 }
 
+/** "SHA-256 (continuous hash, wrapped for display)", "SHA256 (line-wrapped)". */
+const DIGEST_WRAP_NOTE_RE = /\b(?:sha-?256|sha-?1|md5|hash(?:es)?)\b.*\b(?:line[\s-]?)?wrapped\b/i;
+
 const ALGORITHM_LABEL_LENGTH = Object.freeze({ md5: 32, sha1: 40, sha256: 64 });
 
 /**
@@ -894,6 +902,8 @@ const ALGORITHM_LABEL_LENGTH = Object.freeze({ md5: 32, sha1: 40, sha256: 64 });
  * @param {string[]|null} headers
  */
 function tableProvesDigestLayoutBreak(rows, headers) {
+  // The publisher says so in the column header (tl-table-v30).
+  if ((headers || []).some((h) => DIGEST_WRAP_NOTE_RE.test(String(h || '')))) return true;
   const headerLengths = (headers || []).map((h) => ALGORITHM_LABEL_LENGTH[String(h || '').toLowerCase().replace(/[\s-]/g, '')]).filter(Boolean);
   for (const row of rows || []) {
     const rowLengths = row.map((c) => ALGORITHM_LABEL_LENGTH[String(c || '').trim().toLowerCase().replace(/[\s-]/g, '')]).filter(Boolean);
@@ -1506,6 +1516,39 @@ function rowNetworkRoleLabel(cells, indicatorCols) {
     found = { col: col.index, text };
   }
   return found;
+}
+
+/**
+ * A label / value record table whose first record was marked up as the header
+ * ("SHA-256 Hash | <64 hex>" over "SHA-1 Hash | <40 hex>"): the header is data.
+ * Requires a digest under its own algorithm label and the same shape in every
+ * following row, so a real header never matches (tl-table-v30).
+ * @param {{ headers?: string[]|null, rows?: string[][] }|null|undefined} table
+ */
+export function headerRowIsRecord(table) {
+  const headers = Array.isArray(table?.headers) ? table.headers : null;
+  const rows = Array.isArray(table?.rows) ? table.rows : [];
+  if (!headers || headers.length !== 2 || !rows.length) return false;
+  const digestRecord = (row) => {
+    if (!Array.isArray(row) || row.length !== 2) return false;
+    const want = WRAPPED_DIGEST_LENGTH[parseDeclaredType(String(row[0] ?? ''))?.type];
+    const value = String(row[1] ?? '').trim();
+    return Boolean(want) && value.length === want && /^[0-9a-f]+$/i.test(value);
+  };
+  return digestRecord(headers) && rows.every(digestRecord);
+}
+
+/**
+ * Table blocks with a header row that is itself a record read as headerless.
+ * The block text (header line first) already matches that reading.
+ * @param {object[]} blocks
+ */
+export function restoreRecordHeaderRows(blocks) {
+  return (blocks || []).map((b) =>
+    b?.type === 'table' && headerRowIsRecord(b.table)
+      ? { ...b, table: { ...b.table, headers: null, rows: [b.table.headers, ...b.table.rows] } }
+      : b
+  );
 }
 
 function cellIsObservable(cellText) {

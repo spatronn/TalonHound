@@ -24,19 +24,28 @@
  * Values are whole fields (or whitespace-separated tokens of an indicator
  * field) normalized with the extractor's own `normalizeCandidateValue`, so a
  * value can never extend across a field boundary.
+ *
+ * structured-v4 (Hyflock pack, report 36390): `filename|digest` values give
+ * their hash; onion / Tor address and email rows are read; a host cell that is
+ * prose ("cmd.txt and an out folder") gives nothing; an `artifact` column next
+ * to a typed column names the row, it is not an indicator; a row the publisher
+ * marks `to_ids` = false is counted, never asserted.
  */
 
 import { normalizeCandidateValue } from '../candidateValue.js';
 import { toLinkedSourceCandidate } from './linkedCandidate.js';
 
-export const STRUCTURED_SOURCE_PARSER_VERSION = 'tl-ioc-source-structured-v3';
+export const STRUCTURED_SOURCE_PARSER_VERSION = 'tl-ioc-source-structured-v4';
 
-const IOC_TYPES = new Set(['ip', 'ipv6', 'cidr', 'domain', 'url', 'md5', 'sha1', 'sha256']);
+const IOC_TYPES = new Set(['ip', 'ipv6', 'cidr', 'domain', 'url', 'md5', 'sha1', 'sha256', 'email']);
 
 /** Declared row / column type → normalization hint (null = not an IOC type). */
 const DECLARED_TYPE_HINTS = new Map([
   ['domain', 'domain'], ['domains', 'domain'], ['domain-name', 'domain'], ['domain_name', 'domain'], ['hostname', 'domain'],
   ['host', 'domain'], ['fqdn', 'domain'],
+  ['onion', 'domain'], ['onion address', 'domain'], ['tor address', 'domain'],
+  ['email', 'email'], ['email address', 'email'], ['email-src', 'email'], ['email-dst', 'email'],
+  ['filename|md5', 'file_hash'], ['filename|sha1', 'file_hash'], ['filename|sha256', 'file_hash'],
   ['url', 'url'], ['urls', 'url'], ['uri', 'url'],
   // A host + path written without a scheme ("ip_path,192.0.2.7/api/x") is a
   // URL; read as an IP it would drop the publisher's path (structured-v2).
@@ -49,6 +58,8 @@ const DECLARED_TYPE_HINTS = new Map([
 ]);
 
 const TYPE_COLUMN_RE = /^(?:type|ioc[\s_-]*type|indicator[\s_-]*type|observable[\s_-]*type|kind|data[\s_-]*type)$/;
+/** MISP's detection flag: false = the publisher does not want this value detected on. */
+const TO_IDS_COLUMN_RE = /^to[\s_-]?ids$/;
 const VALUE_COLUMN_RE = /^(?:iocs?|indicators?|value|data|observables?|ioc[\s_-]*value|indicator[\s_-]*value|artifacts?)$/;
 
 /**
@@ -125,6 +136,12 @@ function normalizeField(value, hint) {
     const ep = v.replace(/\[([.:])\]/g, '$1').match(/^((?:\d{1,3}\.){3}\d{1,3})[:|](\d{1,5})$/);
     if (ep) v = ep[1];
   }
+  if (hint === 'file_hash' || (hint === 'hash' && v.includes('|'))) {
+    // MISP composite: "name.exe|<digest>". The digest is the indicator.
+    v = v.slice(v.lastIndexOf('|') + 1).trim();
+    if (!/^(?:[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64})$/i.test(v)) return null;
+    hint = null;
+  }
   let n = normalizeCandidateValue(v, hint === 'hash' ? null : hint);
   if (!n.ok && hint) n = normalizeCandidateValue(v, null);
   if (!n.ok || !IOC_TYPES.has(n.candidateType) || n.isIoc === false) return null;
@@ -192,6 +209,10 @@ export function parseCsvIocSource(body, meta = {}) {
     .map((h, i) => ({ i, h }))
     .filter(({ h, i }) => i !== typeCol && (VALUE_COLUMN_RE.test(h) || declaredHint(h)))
     .map(({ i }) => i);
+  if (header.some((h, i) => i !== typeCol && declaredHint(h))) {
+    valueCols = valueCols.filter((i) => !/^artifacts?$/.test(header[i]));
+  }
+  const toIdsCol = header.findIndex((h) => TO_IDS_COLUMN_RE.test(h));
   let rows = records.slice(1);
   let headerless = false;
   if (!valueCols.length) {
@@ -216,7 +237,12 @@ export function parseCsvIocSource(body, meta = {}) {
   const out = [];
   const skippedTypes = {};
   let rejected = 0;
+  let notForDetection = 0;
   rows.forEach((row, idx) => {
+    if (!headerless && toIdsCol >= 0 && /^(?:false|0|no)$/i.test(row[toIdsCol] || '')) {
+      notForDetection += 1;
+      return;
+    }
     const rowType = typeCol >= 0 ? headerKey(row[typeCol]) : null;
     let rowHint = null;
     if (rowType) {
@@ -232,7 +258,11 @@ export function parseCsvIocSource(body, meta = {}) {
       const cell = row[col];
       if (!cell) continue;
       // An indicator field may list several values; never words of prose.
-      const tokens = /\s/.test(cell) ? cell.split(/\s+/).filter(Boolean) : [cell];
+      const tokens = /\s/.test(cell) && !(hint === 'file_hash' || (hint === 'hash' && cell.includes('|'))) ? cell.split(/\s+/).filter(Boolean) : [cell];
+      if (hint === 'domain' && tokens.length > 1 && !tokens.every((t) => normalizeField(t.replace(/[,;]$/, ''), hint))) {
+        rejected += 1;
+        continue;
+      }
       for (const tok of tokens) {
         const n = normalizeField(tok, hint);
         if (!n) {
@@ -261,6 +291,7 @@ export function parseCsvIocSource(body, meta = {}) {
     type_column: typeCol >= 0 ? records[0][typeCol] : null,
     ignored_columns: headerless ? [] : records[0].filter((_, i) => i !== typeCol && !valueCols.includes(i)),
     skipped_row_types: skippedTypes,
+    not_for_detection_rows: notForDetection,
     rejected_values: rejected
   });
 }

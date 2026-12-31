@@ -11,7 +11,7 @@ import { getRedisUrl } from './lib/redis-url.js';
 import { createServiceLogger } from './lib/appLogger.js';
 import { getThreatLibraryQueueName, getThreatLibraryWorkerOptions } from './lib/threatLibrary/queueConfig.js';
 import { runThreatLibraryJob } from './lib/threatLibrary/jobRunner.js';
-import { parseJobMode, jobModeInvokesAi, isIocSourceJobMode, THREAT_LIBRARY_JOB_MODES, UnknownJobModeError } from './lib/threatLibrary/jobModes.js';
+import { parseJobMode, jobModeInvokesAi, isIocSourceJobMode, UnknownJobModeError } from './lib/threatLibrary/jobModes.js';
 import { updateJob, getReportById, updateReportStatus } from './lib/threatLibrary/store.js';
 import { createAuditLogService } from './lib/auditLogService.js';
 import { auditAnalysisOutcome } from './lib/threatLibrary/audit.js';
@@ -23,11 +23,11 @@ import {
   resolveThreatLibraryWorkerConcurrency
 } from './lib/threatLibrary/analysisConcurrency.js';
 import { claimJobOwnership, startJobHeartbeat, requeueOwnedJob } from './lib/threatLibrary/jobOwnership.js';
-import { createFencedDb } from './lib/threatLibrary/jobFence.js';
+import { recordWorkerFailure } from './lib/threatLibrary/workerFailure.js';
 import { getInferenceScheduler } from './lib/threatLibrary/ai/inferenceScheduler.js';
 import { probeQuarantinedCapacity } from './lib/threatLibrary/ai/capacityRecovery.js';
 import { maybeScheduleAutoRetry } from './lib/threatLibrary/autoRetry.js';
-import { buildRetryProgress, isActiveAnalysisStatus } from './lib/threatLibrary/retryState.js';
+import { buildRetryProgress } from './lib/threatLibrary/retryState.js';
 import { AI_FAILURE_CODES, aiFailure } from './lib/threatLibrary/ai/timeouts.js';
 import {
   STARTUP_RECOVERY_STATE_KEY,
@@ -229,47 +229,18 @@ worker.on('failed', async (job, err) => {
     const ownerToken = ownerByDelivery.get(String(job?.id));
     ownerByDelivery.delete(String(job?.id));
     try {
-      if (!ownerToken) {
-        // Failed before this delivery owned the job (e.g. the claim itself
-        // failed): it is not ours to mark; recovery re-queues a stale claim.
-        throw Object.assign(new Error('delivery never owned the job'), { code: 'not_owner' });
-      }
-      // Fenced: never mark a job (or its report) that another worker now owns.
-      const db = createFencedDb(pool, { jobId, ownerToken });
-      const failedMode = String(job?.data?.jobType || job?.name || '');
-      const report = await getReportById(pool, reportId);
-      // Any active stage: a report left in extracting / matching has no job to finish it.
-      // A refresh keeps its report's prior status, which reconcileStrandedReports restores.
-      if (!isIocSourceJobMode(failedMode) && failedMode !== THREAT_LIBRARY_JOB_MODES.REFRESH_EXTRACTION
-          && report && isActiveAnalysisStatus(report.analysis_status)) {
-        await updateReportStatus(db, reportId, {
-          analysis_status: 'failed',
-          import_status: 'failed',
-          failure_stage: report.analysis_status,
-          failure_code: 'worker_failed',
-          failure_reason: err?.message || 'Threat Library worker failed'
-        });
-      }
-      await updateJob(db, jobId, {
-        status: 'failed',
-        stage: isIocSourceJobMode(failedMode) ? failedMode : 'analyzing',
-        error_message: err?.message || 'worker failed'
-      });
-      if (!isIocSourceJobMode(failedMode)) {
-        await auditAnalysisOutcome(pool, auditService, {
-          reportId,
-          jobId,
-          ok: false,
-          code: 'worker_failed',
-          summary: null
-        });
+      const outcome = await recordWorkerFailure(pool, {
+        reportId,
+        jobId,
+        ownerToken,
+        mode: String(job?.data?.jobType || job?.name || ''),
+        error: err
+      }, { auditService });
+      if (!outcome.recorded) {
+        log.warn('worker failure not recorded: job is not owned by this delivery', { bullmqJobId: job?.id, jobId, code: outcome.reason });
       }
     } catch (e) {
-      if (e?.code === 'not_owner' || e?.code === AI_FAILURE_CODES.JOB_OWNERSHIP_LOST) {
-        log.warn('worker failure not recorded: job is not owned by this delivery', { bullmqJobId: job?.id, jobId, code: e.code });
-      } else {
-        log.warn('failed to mark report after worker failure', { error: e?.message });
-      }
+      log.warn('failed to mark report after worker failure', { error: e?.message });
     }
     await releaseSlotAndDispatch('worker_failed', { bullmqJobId: job?.id, reportId, jobId });
   }
