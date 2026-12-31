@@ -260,6 +260,8 @@ export const AUDIT_ACTION = Object.freeze({
   THREAT_LIBRARY_ENTITY_LINKS_ADDED: 'threat_library.entity_links.added',
   /** A missing publication date was filled from the retained source. */
   THREAT_LIBRARY_PUBLICATION_DATE_SET: 'threat_library.publication_date.set',
+  /** Maintenance: extracted values the stored report lacked, added without touching existing rows. */
+  THREAT_LIBRARY_CANDIDATES_ADDED: 'threat_library.candidates.added',
   THREAT_LIBRARY_REFRESH_ACCEPTANCE_REQUESTED: 'threat_library.refresh_extraction.acceptance_requested',
 });
 
@@ -498,6 +500,7 @@ export const AUDIT_ACTION_LABELS = Object.freeze({
   [AUDIT_ACTION.THREAT_LIBRARY_ENTITY_LINKS_REMOVED]: 'Threat Library › Entity Links Removed',
   [AUDIT_ACTION.THREAT_LIBRARY_ENTITY_LINKS_ADDED]: 'Threat Library › Entity Links Added',
   [AUDIT_ACTION.THREAT_LIBRARY_PUBLICATION_DATE_SET]: 'Threat Library › Publication Date Set',
+  [AUDIT_ACTION.THREAT_LIBRARY_CANDIDATES_ADDED]: 'Threat Library › Candidates Added',
   [AUDIT_ACTION.THREAT_LIBRARY_REFRESH_ACCEPTANCE_REQUESTED]: 'Threat Library › Refresh Membership Changes Accepted',
   // Legacy action names written before the Threat Library audit model existed.
   // Historical rows are never rewritten; they only get a readable label.

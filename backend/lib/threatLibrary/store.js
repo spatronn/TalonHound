@@ -681,6 +681,17 @@ function insertCandidateParams(reportId, col) {
 }
 
 /**
+ * Insert one candidate only when the report has no row for its identity.
+ * An existing row, and any decision on it, is never touched.
+ * @returns {Promise<object|null>} the new row, or null when one exists
+ */
+export async function insertMissingCandidate(client, reportId, candidate) {
+  const sql = INSERT_CANDIDATE_SQL.replace(/DO UPDATE SET[\s\S]*?RETURNING \*$/, 'DO NOTHING RETURNING *');
+  const { rows } = await client.query(sql, insertCandidateParams(reportId, candidateColumns(candidate)));
+  return rows[0] || null;
+}
+
+/**
  * Checkout a session for a self-managed BEGIN/COMMIT, or reuse an already
  * checked-out client (pg.Client and fenced wrapClient expose `.release`).
  *
