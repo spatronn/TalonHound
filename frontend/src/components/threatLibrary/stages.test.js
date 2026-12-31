@@ -48,3 +48,11 @@ test('isProcessingStatus is false for failed and true for analyzing', async () =
   assert.equal(isProcessingStatus({ analysis_status: 'pending' }), true);
   assert.equal(isProcessingStatus({ analysis_status: 'review_required' }), false);
 });
+
+test('analyzing label never shows more chunks than the total', () => {
+  const label = (p) => statusLabel({ analysis_status: 'analyzing', analysis_progress: { analysis_chunks_total: 8, ...p } });
+  assert.equal(label({ analysis_chunks_completed: 8 }), 'Analyzing 8/8');
+  assert.equal(label({ analysis_chunks_completed: 9, synthesizing: true }), 'Analyzing 8/8');
+  assert.equal(label({ current_chunk_index: 9 }), 'Analyzing 8/8');
+  assert.equal(label({ analysis_chunks_completed: 0 }), 'Analyzing 0/8');
+});

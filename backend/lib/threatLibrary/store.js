@@ -1424,7 +1424,10 @@ export async function updateJob(pool, jobId, patch) {
     `UPDATE threat_library_jobs SET
        status = COALESCE($2, status),
        stage = COALESCE($3, stage),
-       progress = COALESCE($4, progress),
+       -- The interruption count bounds crash recovery: a stage write must not reset it.
+       progress = CASE WHEN $4::jsonb IS NULL THEN progress
+         ELSE $4::jsonb || jsonb_strip_nulls(jsonb_build_object('worker_interruptions', progress->'worker_interruptions'))
+       END,
        error_message = $5,
        bullmq_job_id = COALESCE($6, bullmq_job_id),
        started_at = CASE WHEN $2 = 'running' AND started_at IS NULL THEN NOW() ELSE started_at END,

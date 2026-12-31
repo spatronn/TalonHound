@@ -8,7 +8,8 @@ import {
   createThreatReport,
   getAiSettings,
   markAnalysisChunkFailed,
-  saveAnalysisChunkResult
+  saveAnalysisChunkResult,
+  updateJob
 } from './store.js';
 import { extractReportCandidates } from './extractionStages.js';
 import { buildLayoutVariant } from './benchmark/layoutVariants.js';
@@ -22,6 +23,7 @@ import { maskAiSettingsForClient } from './ai/settings.js';
 import {
   createExclusivePipelineJob,
   dispatchQueuedThreatLibraryAnalyses,
+  reconcileStrandedReports,
   recoverInterruptedAnalysisJobs
 } from './analysisConcurrency.js';
 import { maybeScheduleAutoRetry, decideAutoRetry, AUTO_RETRY_BASE_DELAY_MS } from './autoRetry.js';
@@ -200,6 +202,150 @@ test.afterEach(async () => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------- ownership
+
+test('crash recovery stays bounded when the pipeline rewrites job progress between two worker deaths', opts, async () => {
+  const { report } = await newReport('pending');
+  const job = await createJob(pool, { reportId: report.id, jobType: 'analyze' });
+  const die = async (bullId) => {
+    await claimJobOwnership(pool, { jobId: job.id, ownerToken: crypto.randomUUID(), bullmqJobId: bullId });
+    // What every pipeline stage does: replace the progress object.
+    await updateJob(pool, job.id, { status: 'running', stage: 'analyzing', progress: { stage: 'analyzing', analysis_chunks_completed: 1 } });
+    await pool.query(`UPDATE threat_reports SET analysis_status = 'analyzing' WHERE id = $1`, [report.id]);
+    await pool.query(`UPDATE threat_library_jobs SET heartbeat_at = NOW() - INTERVAL '10 minutes' WHERE id = $1`, [job.id]);
+    return recoverInterruptedAnalysisJobs(pool, { getJobState: async () => 'active' });
+  };
+  assert.equal((await die('d1'))[0].reason, 'owner_heartbeat_stale');
+  assert.equal((await die('d2'))[0].reason, 'worker_interruptions_exhausted');
+  const row = (await pool.query(`SELECT j.status, j.progress, r.analysis_status, r.failure_code FROM threat_library_jobs j JOIN threat_reports r ON r.id = j.report_id WHERE j.id = $1`, [job.id])).rows[0];
+  assert.equal(row.status, 'failed');
+  assert.equal(row.progress.worker_interruptions, 2);
+  assert.equal(row.progress.analysis_chunks_completed, 1);
+  assert.equal(row.analysis_status, 'failed');
+  assert.equal(row.failure_code, 'worker_interrupted');
+});
+
+test('recovery is one transaction: when the report update fails, the job is not moved', opts, async () => {
+  const { report } = await newReport('analyzing');
+  const job = await createJob(pool, { reportId: report.id, jobType: 'analyze' });
+  await claimJobOwnership(pool, { jobId: job.id, ownerToken: crypto.randomUUID(), bullmqJobId: 'rb' });
+  await pool.query(`UPDATE threat_library_jobs SET heartbeat_at = NOW() - INTERVAL '10 minutes' WHERE id = $1`, [job.id]);
+  const breaking = {
+    query: (...a) => pool.query(...a),
+    async connect() {
+      const client = await pool.connect();
+      return {
+        query: (sql, params) => (/UPDATE threat_reports/.test(String(sql)) ? Promise.reject(new Error('connection lost')) : client.query(sql, params)),
+        release: () => client.release()
+      };
+    }
+  };
+  await assert.rejects(recoverInterruptedAnalysisJobs(breaking, { getJobState: async () => null }), /connection lost/);
+  assert.equal((await pool.query(`SELECT status FROM threat_library_jobs WHERE id = $1`, [job.id])).rows[0].status, 'running');
+  assert.deepEqual((await recoverInterruptedAnalysisJobs(pool, { getJobState: async () => null })).map((r) => r.jobId), [job.id]);
+});
+
+test('stranded report: an active status with no live job becomes retryable; live, recent and terminal reports are untouched', opts, async () => {
+  const age = (id) => pool.query(`UPDATE threat_reports SET updated_at = NOW() - INTERVAL '1 hour' WHERE id = $1`, [id]);
+  const endJob = async (id, status, extra = {}) => {
+    const job = await createJob(pool, { reportId: id, jobType: extra.jobType || 'analyze' });
+    await updateJob(pool, job.id, { status, stage: 'x', progress: extra.progress || { stage: 'x' } });
+    return job;
+  };
+  const stranded = (await newReport('matching')).report.id;
+  const before = await candidateSnapshot(stranded);
+  await endJob(stranded, 'failed');
+  await age(stranded);
+  const jobless = (await newReport('pending')).report.id;
+  await age(jobless);
+  const refreshed = (await newReport('extracting')).report.id;
+  await endJob(refreshed, 'failed', {
+    jobType: 'refresh_extraction',
+    progress: { dispatch: { restoreStatus: { analysis_status: 'review_required', import_status: 'review_required' } } }
+  });
+  await age(refreshed);
+  const live = (await newReport('analyzing')).report.id;
+  await createJob(pool, { reportId: live, jobType: 'analyze' });
+  await age(live);
+  const recent = (await newReport('pending')).report.id;
+  const done = (await newReport('review_required')).report.id;
+  await age(done);
+
+  // Two workers run the safety net at once: each report is settled once.
+  const passes = await Promise.all([reconcileStrandedReports(pool), reconcileStrandedReports(pool)]);
+  const mine = new Set([stranded, jobless, refreshed, live, recent, done].map(Number));
+  const settled = passes.flat().filter((r) => mine.has(Number(r.reportId)));
+  assert.deepEqual(
+    settled.map((r) => [Number(r.reportId), r.status]).sort((a, b) => a[0] - b[0]),
+    [[Number(stranded), 'failed'], [Number(jobless), 'failed'], [Number(refreshed), 'review_required']].sort((a, b) => a[0] - b[0])
+  );
+  const { rows } = await pool.query(`SELECT id, analysis_status, failure_code, failure_stage FROM threat_reports WHERE id = ANY($1)`, [[...mine]]);
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.equal(by[stranded].failure_code, 'worker_interrupted');
+  assert.equal(by[stranded].failure_stage, 'matching');
+  assert.equal(by[refreshed].failure_code, null);
+  assert.equal(by[live].analysis_status, 'analyzing');
+  assert.equal(by[recent].analysis_status, 'pending');
+  assert.equal(by[done].analysis_status, 'review_required');
+  assert.deepEqual(await candidateSnapshot(stranded), before, 'candidates are not touched');
+  assert.deepEqual((await reconcileStrandedReports(pool)).filter((r) => mine.has(Number(r.reportId))), []);
+});
+
+test('pipeline end to end: a chunk asked again never pushes persisted progress past the total; no duplicate rows', opts, async () => {
+  const { report, extracted } = await newReport('pending');
+  const maxInputChars = 1000;
+  // Without an IOC section the model decides. The mock model never answers, so chunks
+  // that are already finished are asked again.
+  const document = {
+    ...extracted.document,
+    blocks: Array.from({ length: 12 }, (_, i) => ({
+      id: `p${i}`,
+      type: 'paragraph',
+      text: `During wave ${i} the implant beacons to relay-${i}.follow-up-sample[.]net over HTTPS. ${'The operators rotate infrastructure between waves and reuse the loader. '.repeat(12)}`,
+      page: null,
+      section: 'Analysis'
+    }))
+  };
+  const expected = extractReportCandidates({ source_type: 'url', source_url: report.source_url }, document);
+  assert.ok(expected.candidates.some((c) => c.ai_needed), 'fixture has a candidate for the model');
+  await pool.query(`DELETE FROM threat_report_candidates WHERE report_id = $1`, [report.id]);
+  await pool.query(`UPDATE threat_reports SET canonical_document = $2::jsonb WHERE id = $1`, [report.id, JSON.stringify(document)]);
+  const total = buildAnalysisChunks(expected.document, { maxInputChars }).length;
+  const ollama = await startMockOllama({ capacity: 1, plan: () => ({ promptEvalMs: 5, genMs: 10 }) });
+  await pool.query(
+    `UPDATE threat_library_ai_settings SET enabled = true, provider = 'ollama', base_url = $1, model = 'qwen3.5:9b', max_input_chars = $2, max_concurrent_ai_requests = 1 WHERE id = 1`,
+    [ollama.baseUrl, maxInputChars]
+  );
+  const scheduler = createInferenceScheduler(pool, { pollMs: 25, waitLeaseMs: 1000, holdLeaseMs: 3000, heartbeatMs: 500 });
+  const written = [];
+  const recording = new Proxy(pool, {
+    get(target, key) {
+      if (key !== 'query') return typeof target[key] === 'function' ? target[key].bind(target) : target[key];
+      return (sql, params) => {
+        for (const p of params || []) if (p && p.analysis_chunks_total) written.push([p.analysis_chunks_completed, p.analysis_chunks_total]);
+        return target.query(sql, params);
+      };
+    }
+  });
+  try {
+    const job = await createJob(pool, { reportId: report.id, jobType: 'analyze' });
+    const res = await runAnalysisPipeline(recording, { reportId: report.id, jobId: job.id, jobType: 'analyze' }, { inferenceScheduler: scheduler });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.ok(ollama.requests.length > total + 1, 'at least one follow-up call was made');
+    assert.ok(written.some(([d]) => d === total));
+    assert.ok(written.every(([d, t]) => t === total && d <= t), JSON.stringify(written));
+    const rep = (await pool.query(`SELECT analysis_status, analysis_progress FROM threat_reports WHERE id = $1`, [report.id])).rows[0];
+    assert.equal(rep.analysis_status, 'review_required');
+    assert.equal(rep.analysis_progress.analysis_chunks_completed, total);
+    assert.equal(rep.analysis_progress.analysis_chunks_total, total);
+    const chunkRows = (await pool.query(`SELECT status FROM threat_library_analysis_chunks WHERE report_id = $1 AND chunk_key LIKE 'chunk-%'`, [report.id])).rows;
+    assert.equal(chunkRows.length, total);
+    assert.ok(chunkRows.every((r) => r.status === 'completed'));
+    const key = (c) => `${c.candidate_type}|${c.normalized_value}`;
+    assert.deepEqual((await candidateSnapshot(report.id)).map(key).sort(), expected.candidates.map(key).sort(), 'each candidate exactly once');
+  } finally {
+    await ollama.close();
+  }
+});
 
 test('job ownership: one owner; a duplicate delivery is refused while the owner heartbeats; stale owner is replaced', opts, async () => {
   const { report } = await newReport();
