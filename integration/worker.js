@@ -1,6 +1,7 @@
 import { Worker } from 'bullmq';
 import { config } from './config.js';
 import { createIntegrationPool } from './lib/pg-pool.js';
+import { redactSecretText, startSecretRedaction } from './lib/secretRedaction.js';
 import { importQueue, redis } from './queue.js';
 import { runHourlyImport, runUsomImport, runUrlhausImport, runThreatfoxImport, runMalwareBazaarImport, runPhishtankImport, runAlienvaultOtxImport, runCertPlImport } from './importer.js';
 import { sanitizeUrlhausErrorMessage } from './lib/urlhaus.js';
@@ -37,6 +38,7 @@ import {
 } from './lib/malwarebazaarHistoricalRecovery.js';
 
 const pool = createIntegrationPool();
+void startSecretRedaction(pool);
 
 const LOG_PREFIX = '[integration-worker]';
 // Global cap on simultaneous feed syncs across the whole deployment. Enforced in
@@ -101,7 +103,7 @@ function resolveJobType(job, result) {
 }
 
 function safeJobErrorMessage(job, err) {
-  const raw = String(err?.message || 'unknown error');
+  const raw = redactSecretText(String(err?.message || 'unknown error'));
   const integrationKey = resolveIntegrationKey(job);
   if (integrationKey === 'urlhaus-abusech') {
     return sanitizeUrlhausErrorMessage(raw).slice(0, 4000);

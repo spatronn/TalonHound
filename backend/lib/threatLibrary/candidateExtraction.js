@@ -454,8 +454,11 @@ export {
  * ("System Services.app", "NotesHelper.app/Contents/MacOS/x") is a file, not a
  * .app host; a package registry naming a package release ("crates.io: flate2
  * 1.1.11") is a reference (tl-type-resolver-v35).
+ * v86 (36177): the endpoint a configuration assignment names inside a command
+ * cell ("grep -q '^server=192.0.2.7$' …") is a value of the cell, unassessed
+ * (tl-table-v31).
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v85';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v86';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';

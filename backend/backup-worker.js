@@ -1,5 +1,6 @@
 import './lib/ensure-db-password.js';
 import './lib/ensure-redis-password.js';
+import { startSecretRedaction } from './lib/secretRedaction.js';
 import pg from 'pg';
 import IORedis from 'ioredis';
 import { Worker, Queue } from 'bullmq';
@@ -38,6 +39,7 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME || 'talonhound'
 });
+void startSecretRedaction(pool);
 
 const audit = createAuditLogService(pool);
 const cfg = getBackupConfig();

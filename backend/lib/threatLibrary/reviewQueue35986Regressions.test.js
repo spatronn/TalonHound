@@ -31,10 +31,10 @@ import { extractCanonicalDocumentFromHtml } from './extract/extractHtml.js';
 import { detectReportPublicationDate, extractHtmlPublicationDate, PUBLICATION_DATE_EXTRACTOR_VERSION } from './publicationDate.js';
 
 test('review queue 35986 contracts', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v85');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v30');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v86');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v31');
   assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v17');
-  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v8');
+  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v9');
 });
 
 const URL = 'https://publisher.example/advisory';

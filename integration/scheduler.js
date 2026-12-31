@@ -1,4 +1,5 @@
 import { createIntegrationPool } from './lib/pg-pool.js';
+import { startSecretRedaction } from './lib/secretRedaction.js';
 import { importQueue, redis } from './queue.js';
 import { syncIntegrationFeedSchedules } from './lib/integrationFeedScheduleSync.js';
 import { syncSpamhausDropSchedule } from './lib/spamhausDropScheduleSync.js';
@@ -6,6 +7,7 @@ import { syncFileArtifactReconciliationSchedule } from './lib/fileArtifactReconc
 import { HEARTBEAT_KEYS, touchWorkerHeartbeat } from './lib/workerHeartbeat.js';
 
 const pool = createIntegrationPool();
+void startSecretRedaction(pool);
 
 async function syncSchedules() {
   await syncIntegrationFeedSchedules(pool, importQueue, { logPrefix: '[scheduler]' });

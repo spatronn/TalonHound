@@ -58,6 +58,7 @@ import { withAiRunQuality, withPostMergeQuality, withReplayMembershipDivergence 
 import { createServiceLogger } from '../appLogger.js';
 import { groundAiVulnerabilities } from './vulnerabilityGrounding.js';
 import { groundAiPublisherEntities } from './publisherEntityGrounding.js';
+import { ASSERTED_VULNERABILITIES_VERSION, collectAssertedCves, missingAssertedCves } from './assertedVulnerabilities.js';
 import { recordExtractionRun } from './extractionRuns.js';
 import { decideAutoRetry } from './autoRetry.js';
 import { buildAiProvenance, fetchModelIdentity } from './ai/modelIdentity.js';
@@ -769,6 +770,11 @@ export async function runAnalysisPipeline(pool, ctx, deps = {}) {
     // relationships, the review_required transition and job completion. With
     // a fence, the whole transaction holds the job-row lock, so it commits
     // only while this worker owns the job.
+    // CVE ids the source itself names are entities whether or not the model
+    // returned them. They carry the naming sentence and no relationship.
+    const assertedCves = collectAssertedCves(document, { sourceUrl: report.source_url || null });
+    const addedCves = missingAssertedCves(assertedCves, aiValue.entities);
+
     const persistOutcome = (fn) => (typeof pool.transaction === 'function' ? pool.transaction(fn) : fn(pool));
     await persistOutcome(async (db) => {
       const savedCandidates = (await reconcileReportCandidates(db, report.id, resolved)).rows;
@@ -790,6 +796,12 @@ export async function runAnalysisPipeline(pool, ctx, deps = {}) {
         const entry = { ...row, names };
         entityByRef.set(normalizeEntityName(e.name), entry);
         entityByRef.set(e.name, entry);
+      }
+      // Not in entityByRef: a model relationship never resolves to an entity
+      // the model did not return.
+      for (const cve of addedCves) {
+        const row = await upsertEntity(db, { entity_type: 'vulnerability', name: cve.name });
+        await linkReportEntity(db, report.id, row.id, { evidence_text: cve.evidence_text, block_id: cve.block_id, section: cve.zone });
       }
 
       const candByKey = new Map(
@@ -854,7 +866,12 @@ export async function runAnalysisPipeline(pool, ctx, deps = {}) {
             ai_hint: tlpResolution.ai_hint
           },
           publication_date: publicationDate,
-          entity_count: (aiValue.entities || []).length,
+          entity_count: (aiValue.entities || []).length + addedCves.length,
+          asserted_vulnerabilities: {
+            version: ASSERTED_VULNERABILITIES_VERSION,
+            named: assertedCves.length,
+            added: addedCves.map((c) => c.name)
+          },
           relationship_count: relRows.length,
           candidate_update_count: (aiValue.candidate_updates || []).length,
           report_intelligence: reportIntelligence,

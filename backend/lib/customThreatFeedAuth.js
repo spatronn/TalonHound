@@ -6,6 +6,8 @@
  * Secrets are never logged or returned raw to API callers — only masked summaries.
  */
 
+import { registerSecretsFrom } from './secretRedaction.js';
+
 export const ALLOWED_AUTH_TYPES = ['none', 'bearer_token', 'api_key_header', 'basic_auth'];
 
 const BLOCKED_HEADER_NAMES = new Set([
@@ -163,6 +165,7 @@ export function normalizeCustomFeedAuth(validatedAuth, existingCredentials) {
 export function buildCustomFeedAuthHeaders(credentials) {
   const headers = {};
   if (!credentials || !credentials.auth_type || credentials.auth_type === 'none') return headers;
+  registerSecretsFrom(credentials);
   const t = credentials.auth_type;
   if (t === 'bearer_token' && credentials.token) {
     headers['Authorization'] = `Bearer ${credentials.token}`;

@@ -1,5 +1,6 @@
 import './lib/ensure-db-password.js';
 import './lib/ensure-redis-password.js';
+import { startSecretRedaction } from './lib/secretRedaction.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -36,6 +37,7 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME || 'talonhound'
 });
+void startSecretRedaction(pool);
 
 const audit = createAuditLogService(pool);
 const cfg = getExportConfig();

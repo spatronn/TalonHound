@@ -1,5 +1,6 @@
 import './lib/ensure-db-password.js';
 import './lib/ensure-redis-password.js';
+import { startSecretRedaction } from './lib/secretRedaction.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,6 +62,7 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME || 'talonhound'
 });
+void startSecretRedaction(pool);
 
 const auditService = createAuditLogService(pool);
 const redis = new IORedis(getRedisUrl(), { maxRetriesPerRequest: null });
