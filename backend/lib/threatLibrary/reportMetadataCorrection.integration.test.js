@@ -2,7 +2,8 @@
  * Real-Postgres metadata corrections of a stored report: link-asserted-cves and
  * set-publication-date add what the source states, are audited in the same
  * transaction, and leave candidates, decisions, relationships, summary and
- * lifecycle alone. The analysis pipeline persists the same CVE entities.
+ * lifecycle alone. add-candidates adds named extracted values and never changes
+ * or removes a row that is already there.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import crypto from 'node:crypto';
 import pg from 'pg';
 import { createCanonicalDocument, createTableBlock } from './canonicalDocument.js';
 import { createThreatReport, getReportById, linkReportEntity, upsertEntity } from './store.js';
-import { linkAssertedCves, setPublicationDate } from '../../scripts/threat-library-report-maintenance.js';
+import { addCandidates, linkAssertedCves, setPublicationDate } from '../../scripts/threat-library-report-maintenance.js';
 
 const pool = new pg.Pool({
   host: process.env.DB_HOST || 'localhost',
@@ -121,4 +122,50 @@ test('set-publication-date fills a missing date from the retained source and nev
   const again = await setPublicationDate(pool, { report: report.public_id, apply: true, explicitReason: REASON }, { loadHtml: async () => { throw new Error('not read'); } });
   assert.deepEqual([again.action, again.reason], ['noop', 'already_populated']);
   assert.equal((await audits(report.public_id, 'threat_library.publication_date.set')).length, 1);
+});
+
+async function reportWithMissingIndicator() {
+  const report = await finalizedReport();
+  const document = createCanonicalDocument({
+    title: 'Campaign',
+    blocks: [
+      { id: 'h1', type: 'heading', level: 2, text: 'Indicators of compromise', section: 'Indicators of compromise' },
+      { id: 'c1', type: 'code', text: 'itest-lure[.]com', section: 'Indicators of compromise', line_group: 'g1' },
+      { id: 'c2', type: 'code', text: 'events@itest-embassy[.]net', section: 'Indicators of compromise', line_group: 'g1' }
+    ],
+    meta: { source_url: 'https://vendor.example/bulletin/' }
+  });
+  await pool.query(`UPDATE threat_reports SET canonical_document = $2::jsonb, import_status = 'ready' WHERE id = $1`, [report.id, JSON.stringify(document)]);
+  return report;
+}
+const EMAIL = 'events@itest-embassy.net';
+
+test('add-candidates adds only the named extracted value, reopens in the same transaction, and keeps every other row', opts, async () => {
+  const report = await reportWithMissingIndicator();
+  const before = await snapshot(report.id);
+  const args = { report: report.public_id, values: [EMAIL], explicitReason: REASON };
+  const dry = await addCandidates(pool, args);
+  assert.deepEqual([dry.action, dry.needs_reopen, dry.candidates.map((c) => [c.candidate_type, c.source_assertion, c.pending_indicator])], ['would_add', true, [['email', 'explicit_ioc', true]]]);
+  assert.equal((await addCandidates(pool, { ...args, apply: true })).code, 'reopen_required');
+  assert.equal((await addCandidates(pool, { ...args, apply: true, reopen: true, explicitReason: '' })).code, 'reason_required');
+  assert.deepEqual((await addCandidates(pool, { ...args, values: [EMAIL, 'never.example'], apply: true, reopen: true })).values, ['never.example']);
+  assert.deepEqual(await snapshot(report.id), before);
+
+  const done = await addCandidates(pool, { ...args, apply: true, reopen: true });
+  assert.deepEqual([done.action, done.metadata.candidates_added], ['applied', 1]);
+  const after = await snapshot(report.id);
+  assert.equal(after.analysis_status, 'review_required');
+  assert.deepEqual(after.candidates.filter((c) => c.normalized_value !== EMAIL), before.candidates);
+  const row = after.candidates.find((c) => c.normalized_value === EMAIL);
+  assert.deepEqual([row.review_status, row.block_id, after.candidates.length], ['pending', 'c2', before.candidates.length + 1]);
+  assert.equal((await audits(report.public_id, 'threat_library.candidates.added')).length, 1);
+  assert.equal((await addCandidates(pool, { ...args, apply: true, reopen: true })).action, 'noop');
+});
+
+test('add-candidates rolls back the row and the reopening when the audit cannot be written', opts, async () => {
+  const report = await reportWithMissingIndicator();
+  const before = await snapshot(report.id);
+  const auditService = { auditLogInTransaction: async () => { throw new Error('audit unavailable'); } };
+  await assert.rejects(addCandidates(pool, { report: report.public_id, values: [EMAIL], explicitReason: REASON, apply: true, reopen: true }, { auditService }), /audit unavailable/);
+  assert.deepEqual(await snapshot(report.id), before);
 });

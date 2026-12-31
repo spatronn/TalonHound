@@ -61,6 +61,15 @@
  *   node scripts/threat-library-report-maintenance.js link-asserted-cves --report <uuid> [--apply --reason "..."]
  *   node scripts/threat-library-report-maintenance.js set-publication-date --report <uuid> [--apply --reason "..."]
  *
+ *   add-candidates      Add the named values the current extractor finds in the
+ *                       STORED document and the report has no row for. Existing
+ *                       rows, decisions, entities and relationships are not
+ *                       touched; a value the extractor does not produce is
+ *                       refused. A finalized report that would gain a pending
+ *                       indicator needs --reopen.
+ *
+ *   node scripts/threat-library-report-maintenance.js add-candidates --report <uuid> --values <v1,v2> [--apply --reason "..." [--reopen]]
+ *
  *                       The dry-run includes the membership guard verdict
  *                       (refreshMembershipGuard.js). A refresh whose diff is a
  *                       material Indicator loss is blocked by the worker unless
@@ -77,6 +86,7 @@ import {
   claimReportForMaintenance,
   createJob,
   getReportByPublicId,
+  insertMissingCandidate,
   linkReportEntity,
   loadReportCandidateRows,
   loadReportEntityLinks,
@@ -124,6 +134,7 @@ import {
 import { groundStoredPublisherEntities } from '../lib/threatLibrary/publisherEntityGrounding.js';
 import { groundStoredVulnerabilities, isCvePlaceholderName } from '../lib/threatLibrary/vulnerabilityGrounding.js';
 import { isReportIndicatorMember } from '../lib/threatLibrary/indicatorMembership.js';
+import { isPendingActionableCandidate } from '../lib/threatLibrary/promotion.js';
 
 const MAINTENANCE_ACTOR = Object.freeze({
   actorUsername: 'system:threat-library-maintenance',
@@ -145,6 +156,7 @@ export function parseArgs(argv) {
     reason: opt('reason') || 'Not an IOC dataset: ordinary site link (automatic IOC Source discovery retired)',
     explicitReason: opt('reason'),
     previewFingerprint: opt('preview-fingerprint'),
+    values: (opt('values') || '').split(',').map((v) => v.trim()).filter(Boolean),
     reopen: rest.includes('--reopen'),
     acceptMembershipChanges: rest.includes('--accept-membership-changes'),
     timeoutMs: Number(opt('timeout-ms') || 600_000)
@@ -659,11 +671,60 @@ export async function setPublicationDate(pool, args, { auditService = createAudi
   });
 }
 
+/**
+ * Add named values the extractor finds in the stored document (additive only).
+ * @param {import('pg').Pool} pool
+ * @param {{ report: string, values: string[], apply?: boolean, reopen?: boolean, explicitReason?: string|null }} args
+ */
+export async function addCandidates(pool, args, { auditService = createAuditLogService(pool) } = {}) {
+  const report = await getReportByPublicId(pool, args.report);
+  if (!report) throw new Error(`report ${args.report} not found`);
+  if (!args.values?.length) return { action: 'refused', code: 'values_required' };
+  if (!hasUsableDocument(report.canonical_document)) return { action: 'refused', code: 'document_missing' };
+  const previousRows = await loadReportCandidateRows(pool, report.id);
+  const { candidates } = await computeExtractionRefresh(pool, { report, document: report.canonical_document, previousRows });
+  const wanted = candidates.filter((c) => args.values.includes(c.normalized_value));
+  const unknown = args.values.filter((v) => !wanted.some((c) => c.normalized_value === v));
+  if (unknown.length) return { action: 'refused', code: 'not_extracted', values: unknown };
+  const existing = new Set(previousRows.map(key));
+  const missing = wanted.filter((c) => !existing.has(key(c)));
+  const show = (c) => ({
+    candidate_type: c.candidate_type, normalized_value: c.normalized_value, assessment: c.assessment, role: c.role,
+    source_assertion: c.source_assertion, block_id: c.block_id, pending_indicator: isPendingActionableCandidate({ review_status: 'pending', ...c })
+  });
+  const planned = missing.map(show);
+  if (!missing.length) return { action: 'noop', candidates: [] };
+  const needsReopen = isFinalizedReport(report) && planned.some((c) => c.pending_indicator);
+  if (!args.apply) return { action: 'would_add', needs_reopen: needsReopen, candidates: planned };
+  if (needsReopen && !args.reopen) return { action: 'refused', code: 'reopen_required', candidates: planned };
+  return correctReportMetadata(pool, report, {
+    action: AUDIT_ACTION.THREAT_LIBRARY_CANDIDATES_ADDED,
+    reason: args.explicitReason,
+    auditService,
+    write: async (client, locked) => {
+      const added = [];
+      for (const c of missing) if (await insertMissingCandidate(client, report.id, c)) added.push(show(c));
+      if (!added.length) return null;
+      if (isFinalizedReport(locked) && added.some((c) => c.pending_indicator)) {
+        // Same transaction: the report is never finalized with a pending indicator.
+        const reopened = args.reopen
+          ? await reopenReport(client, report.id, {
+              reason: args.explicitReason,
+              audit: { auditLogInTransaction: (tx, event) => auditService.auditLogInTransaction(tx, { ...event, ...MAINTENANCE_ACTOR, source: 'maintenance_script' }) }
+            })
+          : { ok: false, code: 'reopen_required' };
+        if (!reopened.ok) throw Object.assign(new Error(`reopen refused: ${reopened.code}`), { code: reopened.code });
+      }
+      return { metadata: { candidates_added: added.length, candidates: added } };
+    }
+  });
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi, retry: retryAnalysis, 'unlink-placeholder-cves': unlinkPlaceholderCves, 'link-asserted-cves': linkAssertedCves, 'set-publication-date': setPublicationDate };
+  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi, retry: retryAnalysis, 'unlink-placeholder-cves': unlinkPlaceholderCves, 'link-asserted-cves': linkAssertedCves, 'set-publication-date': setPublicationDate, 'add-candidates': addCandidates };
   if (!args.report || !commands[args.command]) {
-    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai|retry|unlink-placeholder-cves|link-asserted-cves|set-publication-date> --report <uuid> [--source <uuid>] [--apply]');
+    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai|retry|unlink-placeholder-cves|link-asserted-cves|set-publication-date|add-candidates> --report <uuid> [--source <uuid>] [--apply]');
     process.exit(2);
   }
   const pool = new pg.Pool(connectionConfig(!args.apply));
