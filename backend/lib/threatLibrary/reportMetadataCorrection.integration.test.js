@@ -124,6 +124,28 @@ test('set-publication-date fills a missing date from the retained source and nev
   assert.equal((await audits(report.public_id, 'threat_library.publication_date.set')).length, 1);
 });
 
+test('set-publication-date --date corrects an extracted date with evidence, and never a manual one', opts, async () => {
+  const report = await finalizedReport();
+  await pool.query(`UPDATE threat_reports SET published_at = '2026-11-21', published_at_source = 'visible_date', published_at_precision = 'date', published_at_raw = '21 Nov 2026' WHERE id = $1`, [report.id]);
+  const before = await snapshot(report.id);
+  const args = { report: report.public_id, date: '2026-11-13', evidence: 'Publisher RSS pubDate: Fri, 13 Nov 2026', explicitReason: REASON };
+  const day = async () => { const r = await getReportById(pool, report.id); return [new Date(r.published_at).toISOString().slice(0, 10), r.published_at_source]; };
+
+  assert.equal((await setPublicationDate(pool, { ...args, evidence: null, apply: true })).code, 'evidence_required');
+  for (const date of [null, '2026-02-31', '13/11/2026', '2999-01-01']) assert.equal((await setPublicationDate(pool, { ...args, date, apply: true })).code, 'invalid_date', String(date));
+  assert.equal((await setPublicationDate(pool, { ...args, explicitReason: '', apply: true })).code, 'reason_required');
+  assert.equal((await setPublicationDate(pool, args)).action, 'would_correct');
+  assert.deepEqual(await day(), ['2026-11-21', 'visible_date']);
+
+  assert.equal((await setPublicationDate(pool, { ...args, apply: true })).action, 'applied');
+  assert.deepEqual(await day(), ['2026-11-13', 'manual']);
+  assert.deepEqual(await snapshot(report.id), before);
+  const { rows: [audit] } = await pool.query(`SELECT before_data, metadata FROM audit_logs WHERE action = 'threat_library.publication_date.set' AND metadata::text LIKE '%' || $1 || '%'`, [report.public_id]);
+  assert.deepEqual([audit.before_data.published_at_raw, audit.metadata.evidence, audit.metadata.reason], ['21 Nov 2026', args.evidence, REASON]);
+
+  assert.deepEqual([(await setPublicationDate(pool, { ...args, date: '2026-11-14', apply: true })).reason, ...(await day())], ['existing_manual', '2026-11-13', 'manual']);
+});
+
 async function reportWithMissingIndicator() {
   const report = await finalizedReport();
   const document = createCanonicalDocument({

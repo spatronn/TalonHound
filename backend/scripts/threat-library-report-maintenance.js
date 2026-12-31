@@ -48,6 +48,10 @@
  *                       copy with the pipeline's own extractor. A stored date
  *                       is never replaced and nothing is fetched. Audited in
  *                       the same transaction.
+ *                       With --date and --evidence, store the date the
+ *                       publisher states elsewhere (its feed, its blog index)
+ *                       as a manual value, replacing an extracted one. A
+ *                       manual or THIB date is never replaced.
  *
  *   node scripts/threat-library-report-maintenance.js dismiss-source --report <uuid> --source <uuid> [--apply] [--reason "..."]
  *   node scripts/threat-library-report-maintenance.js refresh-extraction --report <uuid> [--apply]
@@ -59,7 +63,7 @@
  *   node scripts/threat-library-report-maintenance.js unlink-placeholder-cves --report <uuid> [--apply --reason "..."]
  *
  *   node scripts/threat-library-report-maintenance.js link-asserted-cves --report <uuid> [--apply --reason "..."]
- *   node scripts/threat-library-report-maintenance.js set-publication-date --report <uuid> [--apply --reason "..."]
+ *   node scripts/threat-library-report-maintenance.js set-publication-date --report <uuid> [--date <YYYY-MM-DD> --evidence "<where the publisher states it>"] [--apply --reason "..."]
  *
  *   add-candidates      Add the named values the current extractor finds in the
  *                       STORED document and the report has no row for. Existing
@@ -96,7 +100,7 @@ import {
   upsertEntity
 } from '../lib/threatLibrary/store.js';
 import { collectAssertedCves, missingAssertedCves } from '../lib/threatLibrary/assertedVulnerabilities.js';
-import { detectReportPublicationDate, resolvePublicationDateUpdate } from '../lib/threatLibrary/publicationDate.js';
+import { detectReportPublicationDate, normalizeSuppliedPublicationDate, resolvePublicationDateUpdate } from '../lib/threatLibrary/publicationDate.js';
 import { readArtifactBuffer } from '../lib/threatLibrary/artifactStore.js';
 import { getIocSourceByPublicId, transitionSource } from '../lib/threatLibrary/iocSources/store.js';
 import { reopenReport } from '../lib/threatLibrary/reviewService.js';
@@ -157,6 +161,8 @@ export function parseArgs(argv) {
     explicitReason: opt('reason'),
     previewFingerprint: opt('preview-fingerprint'),
     values: (opt('values') || '').split(',').map((v) => v.trim()).filter(Boolean),
+    date: opt('date'),
+    evidence: opt('evidence'),
     reopen: rest.includes('--reopen'),
     acceptMembershipChanges: rest.includes('--accept-membership-changes'),
     timeoutMs: Number(opt('timeout-ms') || 600_000)
@@ -635,14 +641,45 @@ async function readRetainedHtml(pool, reportId) {
   return rows[0] ? (await readArtifactBuffer(rows[0].storage_key)).toString('utf8') : null;
 }
 
+const PUBLICATION_DATE_FIELDS = ['published_at', 'published_at_source', 'published_at_precision', 'published_at_raw'];
+
+/** Replace an extracted (or missing) date by one the publisher states outside the stored copy. */
+async function correctPublicationDate(pool, report, args, auditService) {
+  const evidence = String(args.evidence || '').trim();
+  if (!evidence) return { action: 'refused', code: 'evidence_required' };
+  const fields = /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? normalizeSuppliedPublicationDate(args.date, 'manual') : null;
+  if (!fields) return { action: 'refused', code: 'invalid_date' };
+  const stored = (row) => Object.fromEntries(PUBLICATION_DATE_FIELDS.map((f) => [f, row[f] ?? null]));
+  const isSupplied = (row) => Boolean(row.published_at) && ['manual', 'thib'].includes(row.published_at_source);
+  if (isSupplied(report)) return { action: 'noop', reason: `existing_${report.published_at_source}`, published_at: report.published_at };
+  if (!args.apply) return { action: 'would_correct', before: stored(report), fields, evidence };
+  return correctReportMetadata(pool, report, {
+    action: AUDIT_ACTION.THREAT_LIBRARY_PUBLICATION_DATE_SET,
+    reason: args.explicitReason,
+    auditService,
+    write: async (client, locked) => {
+      if (isSupplied(locked)) return null;
+      await client.query(
+        `UPDATE threat_reports
+         SET published_at = $2, published_at_source = $3, published_at_precision = $4, published_at_raw = $5, updated_at = NOW()
+         WHERE id = $1`,
+        [report.id, ...PUBLICATION_DATE_FIELDS.map((f) => fields[f])]
+      );
+      return { before: stored(locked), after: fields, metadata: { evidence } };
+    }
+  });
+}
+
 /**
- * Fill a missing publication date from the retained source.
+ * Fill a missing publication date from the retained source, or correct it with
+ * an operator-supplied date and its evidence.
  * @param {import('pg').Pool} pool
- * @param {{ report: string, apply?: boolean, explicitReason?: string|null }} args
+ * @param {{ report: string, date?: string|null, evidence?: string|null, apply?: boolean, explicitReason?: string|null }} args
  */
 export async function setPublicationDate(pool, args, { auditService = createAuditLogService(pool), loadHtml = readRetainedHtml } = {}) {
   const report = await getReportByPublicId(pool, args.report);
   if (!report) throw new Error(`report ${args.report} not found`);
+  if (args.date || args.evidence) return correctPublicationDate(pool, report, args, auditService);
   if (report.published_at) return { action: 'noop', reason: 'already_populated', published_at: report.published_at };
   const detection = detectReportPublicationDate({
     sourceType: report.source_type,
