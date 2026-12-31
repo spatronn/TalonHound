@@ -59,9 +59,9 @@ function find(cands, type, value) {
 const page = (body) => `<html><body><article><h1>Research report</h1>${body}</article></body></html>`;
 
 test('versions: tl-candidates-v82, tl-type-resolver-v33, tl-table-v28, tl-section-tree-v24', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v85');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v86');
   assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v35');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v30');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v31');
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v25');
 });
 

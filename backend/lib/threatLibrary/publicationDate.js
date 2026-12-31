@@ -56,7 +56,7 @@ export const PUBLICATION_DATE_SOURCE_RANK = Object.freeze({
 export const PUBLICATION_DATE_PRECISIONS = Object.freeze(['date', 'datetime']);
 
 /** Bump when detection rules change (recorded next to every detection). */
-export const PUBLICATION_DATE_EXTRACTOR_VERSION = 'tl-published-at-v8';
+export const PUBLICATION_DATE_EXTRACTOR_VERSION = 'tl-published-at-v9';
 
 export function isValidPublicationDateSource(value) {
   return PUBLICATION_DATE_SOURCES.includes(String(value || '').toLowerCase());
@@ -644,6 +644,62 @@ function isTitleDateline(el, titleNorm) {
   return heading.length >= 12 && (titleNorm.startsWith(heading) || heading.startsWith(titleNorm));
 }
 
+/**
+ * "Available Patch Level N-central 2026.4 HF4 … Released 21 Nov 2026 by N-able.":
+ * a release label with a subject before it, or a vendor after it, dates the
+ * product, not the page (tl-published-at-v9). "Released on March 24, 2026"
+ * standing alone stays a publication label.
+ */
+function isProductReleaseDate(before, after) {
+  const m = /\breleased(?:\s+on)?\s*[:\-–—]?\s*$/i.exec(before);
+  if (!m) return false;
+  return /[\p{L}\p{N}]/u.test(before.slice(0, m.index)) || /^\s*by\b/i.test(after);
+}
+
+/** Calendar days an article-like JSON-LD node states as `dateCreated` when it has no `datePublished`. */
+function jsonLdCreatedDays(html, opts) {
+  const days = new Set();
+  for (const root of jsonLdBlocks(String(html || ''))) {
+    walkJsonLd(root, (node) => {
+      if (firstString(node.datePublished) || !typesOf(node).some((t) => ARTICLE_TYPES.has(t))) return;
+      const parsed = parsePublicationDateValue(firstString(node.dateCreated), opts);
+      if (parsed) days.add(parsed.date);
+    });
+  }
+  return days;
+}
+
+/** A dateline that is only the date and its author lead-in: "December 29 2026 by". */
+const DATELINE_AUTHOR_TAIL_RE = /^\s*(?:[|•·,–—-]\s*)?by\b.{0,60}$/i;
+
+/**
+ * Update-log tables ("Date | Update/action"): the row whose action states the
+ * publication itself ("29 December, 2026 10:00am (AEDT) | Published the
+ * security bulletin …") dates the document; the other rows date its revisions
+ * (tl-published-at-v9). Exactly one such row, or nothing.
+ */
+const UPDATE_LOG_DATE_HEADER_RE = /^date(?:\s*(?:\/|and|&)?\s*time)?$/i;
+const UPDATE_LOG_ACTION_HEADER_RE = /^(?:updates?|actions?|changes?|descriptions?|revisions?|details?|notes?)(?:\s*(?:\/|and|&)\s*(?:updates?|actions?|changes?|descriptions?|details?|notes?))?$/i;
+const UPDATE_LOG_PUBLISHED_RE = /^(?:(?:first|initially|originally)\s+)?published\b|^(?:initial|original|first)\s+(?:publication|release|version)\b/i;
+
+function updateLogPublicationHits(dom, opts) {
+  const cellsOf = (tr) => (tr.children || [])
+    .filter((c) => c.type === 'tag' && ['td', 'th'].includes(String(c.name || '').toLowerCase()))
+    .map((c) => textOf(c).replace(/\s+/g, ' ').trim());
+  const hits = [];
+  for (const table of findElements(dom, (e) => String(e.name || '').toLowerCase() === 'table')) {
+    const rows = findElements(table, (e) => String(e.name || '').toLowerCase() === 'tr').map(cellsOf);
+    const header = rows[0] || [];
+    if (header.length !== 2 || !UPDATE_LOG_DATE_HEADER_RE.test(header[0]) || !UPDATE_LOG_ACTION_HEADER_RE.test(header[1])) continue;
+    for (const [date, action] of rows.slice(1)) {
+      if (!action || !UPDATE_LOG_PUBLISHED_RE.test(action)) continue;
+      const mentions = findDateMentions(date, opts);
+      if (mentions.length === 1) hits.push({ parsed: mentions[0].parsed, signal: 'update_log', inArticle: true, text: `${date} | ${action}` });
+    }
+  }
+  return hits;
+}
+
 /** "TA2026247 • Report Generated On August 26, 2026": an advisory's own production stamp. */
 const REPORT_GENERATED_LABEL_RE = /\breport\s+generated(?:\s+on)?\s*[:\-–—]?\s*$/i;
 
@@ -659,6 +715,7 @@ export function extractVisiblePublicationDate(html, opts = {}) {
   const hits = [];
   const titleEl = findElements(dom, (e) => String(e.name || '').toLowerCase() === 'title')[0];
   const titleNorm = titleEl ? normalizeTitle(textOf(titleEl)) : '';
+  const createdDays = jsonLdCreatedDays(html, opts);
   const candidates = findElements(dom, (e) => {
     const tag = String(e.name || '').toLowerCase();
     return ['p', 'span', 'div', 'li', 'small', 'em', 'strong', 'b', 'i', 'dd', 'dt', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'label', 'time', 'cite'].includes(tag);
@@ -686,6 +743,10 @@ export function extractVisiblePublicationDate(html, opts = {}) {
       considered.push({ where: 'visible', text, skipped: 'negative_context' });
       continue;
     }
+    if (isProductReleaseDate(before, after)) {
+      considered.push({ where: 'visible', text, skipped: 'product_release' });
+      continue;
+    }
     let signal = null;
     const exactDate = before.trim() === '' && after.trim() === '';
     if (PUBLISHED_LABEL_RE.test(before)) signal = 'label';
@@ -705,13 +766,24 @@ export function extractVisiblePublicationDate(html, opts = {}) {
       // sibling items (tl-published-at-v5). Related-post cards repeat the
       // layout inside noise containers, which are skipped above.
       signal = 'reading_time';
+    } else if (
+      before.trim() === '' && (exactDate || DATELINE_AUTHOR_TAIL_RE.test(after)) && createdDays.has(mention.parsed.date)
+    ) {
+      // The page's own article node has only `dateCreated`, and the visible
+      // dateline states the same day: neither alone is a publication date, the
+      // agreement is (tl-published-at-v9).
+      signal = 'created_dateline';
     }
     if (!signal) continue;
     considered.push({ where: 'visible', text, signal, in_article: inArticle, parsed: mention.parsed.date });
     hits.push({ parsed: mention.parsed, signal, inArticle, text });
   }
+  for (const hit of updateLogPublicationHits(dom, opts)) {
+    considered.push({ where: 'visible', text: hit.text.slice(0, 120), signal: hit.signal, parsed: hit.parsed.date });
+    hits.push(hit);
+  }
   if (!hits.length) return emptyDetection('visible_date_absent', considered);
-  const signalRank = { label: 0, reading_time: 1, class: 2, title_dateline: 3, report_generated: 4 };
+  const signalRank = { label: 0, reading_time: 1, class: 2, title_dateline: 3, created_dateline: 4, update_log: 5, report_generated: 6 };
   hits.sort((x, y) => (
     (signalRank[x.signal] ?? 9) - (signalRank[y.signal] ?? 9)
     || Number(y.inArticle) - Number(x.inArticle)

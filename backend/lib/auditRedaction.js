@@ -1,6 +1,4 @@
-const SENSITIVE_KEY_RE = /^(password|passwd|pwd|token|api_key|apikey|api-key|secret|authorization|cookie|access_key|accesskey|refresh_token|refresh-token|private_key|private-key|password_hash|token_hash)$/i;
-
-const REDACTED = '[REDACTED]';
+import { REDACTED, isSensitiveKey, redactSecretText } from './secretRedaction.js';
 
 const MAX_STRING_LEN = 4000;
 const MAX_ARRAY_LEN = 100;
@@ -22,10 +20,9 @@ export function redactSensitive(value, opts = {}) {
   if (value == null) return value;
 
   if (typeof value === 'string') {
-    if (value.length > MAX_STRING_LEN) {
-      return `${value.slice(0, MAX_STRING_LEN)}…[truncated]`;
-    }
-    return value;
+    // Redact before cutting, so a secret across the limit is not half kept.
+    const safe = redactSecretText(value);
+    return safe.length > MAX_STRING_LEN ? `${safe.slice(0, MAX_STRING_LEN)}…[truncated]` : safe;
   }
 
   if (typeof value === 'number' || typeof value === 'boolean') return value;
@@ -42,7 +39,8 @@ export function redactSensitive(value, opts = {}) {
     const out = {};
     const entries = Object.entries(value).slice(0, MAX_OBJECT_KEYS);
     for (const [key, val] of entries) {
-      if (SENSITIVE_KEY_RE.test(String(key))) {
+      // A flag or count under a secret-sounding key ("auth_key: true") is not a secret.
+      if (isSensitiveKey(key) && val != null && typeof val !== 'boolean' && typeof val !== 'number') {
         out[key] = REDACTED;
       } else {
         out[key] = redactSensitive(val, { depth: depth + 1 });

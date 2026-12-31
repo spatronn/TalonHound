@@ -58,8 +58,8 @@ const H1 = hex('d4', 64);
 const K1 = hex('e5', 32);
 
 test('contract versions', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v85');
-  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v30');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v86');
+  assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v31');
 });
 
 // --- FN-1 ---------------------------------------------------------------------

@@ -604,6 +604,34 @@ test('a new import whose model fails for good reaches review, degraded and recor
   assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM ioc_items')).rows[0].n, iocsBefore);
 });
 
+test('CVE ids the source names become entities when the model leaves them out, without a relationship', opts, async () => {
+  const analyze = (entities, relationships) => async () => ({
+    ok: true,
+    value: { summary: 'Bulletin.', report_type: null, language: 'en', tlp: null, confidence: null, entities, candidate_updates: [], relationships, report_tags: [] },
+    meta: { chunks_total: 1 }
+  });
+  const names = async (id) => (await pool.query(
+    `SELECT e.name, l.evidence_text FROM threat_report_entities l JOIN threat_entities e ON e.id = l.entity_id WHERE l.report_id = $1 AND e.entity_type = 'vulnerability' ORDER BY e.name`, [id])).rows;
+  for (const analyzeThreatDocument of [
+    analyze([{ entity_type: 'threat_actor', name: 'ITEST Actor' }, { entity_type: 'vulnerability', name: 'CVE-2099-71001' }],
+      [{ subject_kind: 'entity', subject_ref: 'ITEST Actor', relationship_type: 'exploits', object_kind: 'entity', object_ref: 'CVE-2099-71002', evidence_text: 'ITEST Actor exploits CVE-2099-71002' }]),
+    failingAnalyze('ai_output_schema_error')
+  ]) {
+    const { report } = await newReport('pending');
+    await pool.query(
+      `UPDATE threat_reports SET canonical_document = jsonb_set(canonical_document, '{blocks}', (canonical_document->'blocks') || $2::jsonb) WHERE id = $1`,
+      [report.id, JSON.stringify([{ id: 'cve1', type: 'paragraph', text: 'The update fixes CVE-2099-71001 and CVE-2099-71002.', page: null, section: 'Conclusion' }])]
+    );
+    const job = await createJob(pool, { reportId: report.id, jobType: 'analyze' });
+    const res = await runAnalysisPipeline(pool, { reportId: report.id, jobId: job.id, jobType: 'analyze' }, { analyzeThreatDocument });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    const rows = await names(report.id);
+    assert.deepEqual(rows.map((r) => r.name), ['CVE-2099-71001', 'CVE-2099-71002']);
+    assert.equal(rows[1].evidence_text, 'The update fixes CVE-2099-71001 and CVE-2099-71002.');
+    assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM threat_relationships WHERE report_id = $1', [report.id])).rows[0].n, 0);
+  }
+});
+
 test('a transient failure with retries left still fails over to the automatic retry', opts, async () => {
   await pool.query(`UPDATE threat_library_ai_settings SET auto_retry_max_attempts = 2 WHERE id = 1`);
   const { report } = await newReport('pending');

@@ -61,13 +61,13 @@ function runHtml(html, url = SOURCE) {
 }
 
 test('contract versions', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v85');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v86');
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v25');
   assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v17');
   assert.equal(THREAT_LIBRARY_HTML_EXTRACTOR_VERSION, 'threat_library_html_v17');
   assert.equal(PDF_LAYOUT_VERSION, 'threat_library_pdf_v9');
   assert.equal(EXTRACTION_QUALITY_VERSION, 'tl-quality-v19');
-  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v8');
+  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v9');
   assert.ok(CRITICAL_QUALITY_CODES.includes('ioc_section_region_dropped'));
 });
 

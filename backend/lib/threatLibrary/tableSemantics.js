@@ -47,6 +47,27 @@ function embeddedAbsoluteUrl(token) {
 }
 
 /**
+ * Configuration keys whose value is a network endpoint. The key names the
+ * endpoint's role; it never says the endpoint is hostile. Keys naming the
+ * operator's own side or the victim (rhost, target, dns, gateway) are absent.
+ */
+const ENDPOINT_ASSIGNMENT_RE =
+  /^["'`^(]*-{0,2}(?:[a-z0-9]+[_.-])*(?:server|srv|host|ip|addr|address|c2|cnc|endpoint|remote|lhost|callback|connect|pool|relay)(?:[_-]?(?:ip|addr|address|host))?=["'`]?\^?((?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?)["'`$;,)]*$/i;
+
+/**
+ * The IPv4 (optionally with a port) a configuration assignment in a command
+ * cell names: "'^server=192.0.2.7$'" (a grep over an implant's config),
+ * "--server=192.0.2.7:443" (tl-table-v31). The value stays an unassessed
+ * mention: the assignment proves it is an endpoint, not that it is malicious.
+ * @param {string} token refanged cell token
+ * @returns {string|null}
+ */
+export function endpointAssignmentValue(token) {
+  const m = ENDPOINT_ASSIGNMENT_RE.exec(String(token || ''));
+  return m ? m[1] : null;
+}
+
+/**
  * v3: dense headerless observable grids (e.g. a narrative table of public
  * third-party endpoints) are no longer self-proving IOC tables. Explicitness
  * requires a type column or a header-labelled indicator column; publisher IOC
@@ -143,7 +164,7 @@ function embeddedAbsoluteUrl(token) {
  * first row was marked up as its header ("SHA-256 Hash | <64 hex>") keeps that
  * row's value.
  */
-export const TABLE_SEMANTICS_VERSION = 'tl-table-v30';
+export const TABLE_SEMANTICS_VERSION = 'tl-table-v31';
 
 /** "0x" + exactly an MD5 run, as one whole token (v19). 40 / 64 hex are EVM values. */
 export const HEX_LITERAL_DIGEST_RE = /^0x([0-9a-f]{32})$/i;
@@ -1007,6 +1028,14 @@ function parseIndicatorCellValues(cellText, declared = null, ctx = {}) {
         if (retry?.ok && retry.candidate_type === 'url') {
           tok = embedded;
           parsed = retry;
+        }
+      }
+      const assigned = parsed?.ok ? null : endpointAssignmentValue(rawTok);
+      if (assigned) {
+        const retry = parseToken(assigned, null, ctx);
+        if (retry?.ok && retry.candidate_type === 'ip') {
+          tok = assigned;
+          parsed = { ...retry, typing_reason: 'endpoint_assignment' };
         }
       }
     }

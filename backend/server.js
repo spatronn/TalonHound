@@ -213,6 +213,7 @@ import { runProviderHealthProbe } from './lib/enrichmentProviderHealthCheck.js';
 import { auditProviderConfigUpdate } from './lib/enrichmentProviderConfigAudit.js';
 import { getRdapProviderAdminSummary } from './services/rdapEnrichmentService.js';
 import { createAuditLogService } from './lib/auditLogService.js';
+import { registerSecret, secretResponseGuard, startSecretRedaction } from './lib/secretRedaction.js';
 import { ensureRequestId } from './lib/apiRequestId.js';
 import { buildIocConfidenceSummary, buildIocConfidenceSummaryForDetails, buildDisplayConfidenceForItems, buildConfidenceProvenance, buildConfidenceSourceDescription, computeItemStoredConfidence, validateConfidenceInput, normalizeConfidence as normalizeIocConfidence, computeInheritedEffectiveConfidence } from './lib/iocConfidence.js';
 import {
@@ -495,6 +496,8 @@ function pickIocLifecycleRow(rows, seedRow) {
   );
 }
 
+void startSecretRedaction(pool);
+app.use(secretResponseGuard);
 app.use(cors());
 app.use(cookieParser());
 // Per-request correlation id (client-supplied X-Request-Id or generated). Audit
@@ -2530,6 +2533,7 @@ app.put('/api/integrations/:key/credentials', requireRole(ROLES.ADMIN), async (r
   if (!authKey) {
     return res.status(400).json({ message: 'auth_key is required' });
   }
+  registerSecret(authKey);
   const reasonCheck = parseActionReason(req.body);
   if (!reasonCheck.ok) {
     return res.status(400).json({ message: reasonCheck.message });
@@ -2607,6 +2611,7 @@ app.post('/api/integrations/:key/credentials/test', requireRole(ROLES.ADMIN), as
     }
 
     const draftKey = String(req.body?.auth_key || '').trim();
+    registerSecret(draftKey);
     const authKey = draftKey || await resolveFeedCredentialsAuthKey(key, feedQ.rows[0].credentials);
     let result;
 

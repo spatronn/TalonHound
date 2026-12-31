@@ -1,8 +1,8 @@
 {
   "versions": {
-    "candidates": "tl-candidates-v85",
+    "candidates": "tl-candidates-v86",
     "zones": "tl-zones-v20",
-    "tables": "tl-table-v30",
+    "tables": "tl-table-v31",
     "type_resolver": "tl-type-resolver-v35",
     "html": "threat_library_html_v17",
     "pdf": "threat_library_pdf_v9",

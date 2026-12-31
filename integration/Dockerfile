@@ -72,6 +72,7 @@ COPY backend/lib/integrationSchedule.js ./lib/integrationSchedule.js
 COPY backend/lib/integrationFeedScheduleSync.js ./lib/integrationFeedScheduleSync.js
 COPY backend/lib/systemTime.js ./lib/systemTime.js
 COPY backend/lib/appLogger.js ./lib/appLogger.js
+COPY backend/lib/secretRedaction.js ./lib/secretRedaction.js
 COPY backend/lib/spamhausDropSync.js ./lib/spamhausDropSync.js
 COPY backend/lib/spamhausDropScheduleSync.js ./lib/spamhausDropScheduleSync.js
 COPY backend/lib/fileArtifactReconciliationScheduleSync.js ./lib/fileArtifactReconciliationScheduleSync.js

@@ -5,6 +5,7 @@
  *   {"timestamp":"2026-07-26T14:24:06+03:00","timezone":"Europe/Istanbul","service":"backend","level":"info","message":"..."}
  */
 
+import { redactForLog } from './secretRedaction.js';
 import { formatTimestampWithOffset, getCachedSystemTimezone, isValidIanaTimezone } from './systemTime.js';
 
 function resolveLogTimezone() {
@@ -29,8 +30,8 @@ export function logStructured(service, level, message, fields = {}) {
     timezone,
     service,
     level,
-    message,
-    ...fields
+    message: redactForLog(message),
+    ...redactForLog(fields)
   };
   const line = JSON.stringify(payload);
   if (level === 'error') console.error(line);

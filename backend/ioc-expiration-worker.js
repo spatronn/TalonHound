@@ -1,5 +1,6 @@
 import './lib/ensure-db-password.js';
 import './lib/ensure-redis-password.js';
+import { startSecretRedaction } from './lib/secretRedaction.js';
 import pg from 'pg';
 import IORedis from 'ioredis';
 import { createAuditLogService } from './lib/auditLogService.js';
@@ -27,6 +28,7 @@ const pool = new Pool({
   database: process.env.DB_NAME || 'talonhound',
   connectionTimeoutMillis: Math.max(Number(process.env.DB_POOL_CONNECTION_TIMEOUT_MS || 10000), 1000)
 });
+void startSecretRedaction(pool);
 
 const redis = new IORedis(getRedisUrl(), {
   maxRetriesPerRequest: 1,

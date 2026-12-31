@@ -58,6 +58,7 @@ import {
   mcpUpdatePublishedFeed,
   mcpRegeneratePublishedFeed
 } from './mcpPublishedFeedService.js';
+import { redactKnownSecrets } from './secretRedaction.js';
 
 const MCP_DEDICATED_AUDIT_TOOLS = new Set([
   'import_iocs',
@@ -68,10 +69,18 @@ const MCP_DEDICATED_AUDIT_TOOLS = new Set([
   ...MCP_PUBLISHED_FEED_WRITE_ACTION_TOOLS
 ]);
 
+/** MCP responses bypass res.send, so registered secrets are removed here. */
+function withoutSecrets(obj) {
+  const text = JSON.stringify(obj);
+  const safe = redactKnownSecrets(text);
+  return safe === text ? obj : JSON.parse(safe);
+}
+
 function toolText(obj) {
+  const safe = withoutSecrets(obj);
   return {
-    content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }],
-    structuredContent: obj
+    content: [{ type: 'text', text: JSON.stringify(safe, null, 2) }],
+    structuredContent: safe
   };
 }
 
@@ -80,7 +89,7 @@ function toolError(message, code = 'ERROR', details = null) {
   const extra = details && typeof details === 'object'
     ? Object.fromEntries(Object.entries(details).filter(([k]) => k !== 'code' && k !== 'message'))
     : {};
-  const error = { code, message, ...extra };
+  const error = withoutSecrets({ code, message, ...extra });
   return {
     isError: true,
     content: [{ type: 'text', text: JSON.stringify({ error }) }],

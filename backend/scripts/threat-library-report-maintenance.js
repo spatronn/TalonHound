@@ -36,6 +36,19 @@
  *                       all of these). The shared entity row stays. Audited in
  *                       the same transaction.
  *
+ *   link-asserted-cves  Link the CVE ids the stored document itself names
+ *                       (assertedVulnerabilities.js) that the report's
+ *                       entities lack, each with the sentence or table row
+ *                       naming it. Adds links only: no relationship, no
+ *                       candidate, summary or lifecycle change. Audited in the
+ *                       same transaction.
+ *
+ *   set-publication-date
+ *                       Fill a missing published_at from the retained source
+ *                       copy with the pipeline's own extractor. A stored date
+ *                       is never replaced and nothing is fetched. Audited in
+ *                       the same transaction.
+ *
  *   node scripts/threat-library-report-maintenance.js dismiss-source --report <uuid> --source <uuid> [--apply] [--reason "..."]
  *   node scripts/threat-library-report-maintenance.js refresh-extraction --report <uuid> [--apply]
  *       [--accept-membership-changes --reason "..." [--preview-fingerprint <sha256 from a dry-run>]]
@@ -44,6 +57,9 @@
  *       [--reopen --reason "..."] [--timeout-ms <n>]
  *   node scripts/threat-library-report-maintenance.js retry --report <uuid> [--apply] [--timeout-ms <n>]
  *   node scripts/threat-library-report-maintenance.js unlink-placeholder-cves --report <uuid> [--apply --reason "..."]
+ *
+ *   node scripts/threat-library-report-maintenance.js link-asserted-cves --report <uuid> [--apply --reason "..."]
+ *   node scripts/threat-library-report-maintenance.js set-publication-date --report <uuid> [--apply --reason "..."]
  *
  *                       The dry-run includes the membership guard verdict
  *                       (refreshMembershipGuard.js). A refresh whose diff is a
@@ -61,12 +77,17 @@ import {
   claimReportForMaintenance,
   createJob,
   getReportByPublicId,
+  linkReportEntity,
   loadReportCandidateRows,
   loadReportEntityLinks,
   removeReportEntityLinks,
   restoreReportStatus,
-  updateJob
+  updateJob,
+  upsertEntity
 } from '../lib/threatLibrary/store.js';
+import { collectAssertedCves, missingAssertedCves } from '../lib/threatLibrary/assertedVulnerabilities.js';
+import { detectReportPublicationDate, resolvePublicationDateUpdate } from '../lib/threatLibrary/publicationDate.js';
+import { readArtifactBuffer } from '../lib/threatLibrary/artifactStore.js';
 import { getIocSourceByPublicId, transitionSource } from '../lib/threatLibrary/iocSources/store.js';
 import { reopenReport } from '../lib/threatLibrary/reviewService.js';
 import { isFinalizedReport } from '../lib/threatLibrary/reportLifecycleLock.js';
@@ -517,11 +538,132 @@ export async function unlinkPlaceholderCves(pool, args, { auditService = createA
   }
 }
 
+/**
+ * One audited metadata correction of a report: the row is locked (the same row
+ * the maintenance jobs claim), a live job refuses it, and the audit event
+ * commits with the change. `write` returns the audit fields, or null when there
+ * is nothing left to do under the lock.
+ */
+async function correctReportMetadata(pool, report, { action, reason, auditService, write }) {
+  if (report.superseded_by_report_id || report.deleted_at) return { action: 'refused', code: 'report_not_active' };
+  if (String(reason || '').trim().length < OVERRIDE_REASON_MIN_LENGTH) return { action: 'refused', code: 'reason_required' };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(`SELECT * FROM threat_reports WHERE id = $1 FOR UPDATE`, [report.id]);
+    const { rows: active } = await client.query(
+      `SELECT id FROM threat_library_jobs WHERE report_id = $1 AND status = ANY(ARRAY['queued','running']) LIMIT 1`,
+      [report.id]
+    );
+    if (!rows[0] || active[0]) {
+      await client.query('ROLLBACK');
+      return { action: 'refused', code: 'analysis_already_running' };
+    }
+    const change = await write(client, rows[0]);
+    if (!change) {
+      await client.query('ROLLBACK');
+      return { action: 'noop' };
+    }
+    const { metadata, ...states } = change;
+    await auditService.auditLogInTransaction(client, {
+      ...MAINTENANCE_ACTOR,
+      action,
+      ...reportAuditEntity(report),
+      severity: AUDIT_SEVERITY.INFO,
+      status: AUDIT_STATUS.SUCCESS,
+      source: 'maintenance_script',
+      ...states,
+      metadata: { ...reportAuditSnapshot(report), ...metadata, reason: String(reason).trim(), initiated_by: MAINTENANCE_ACTOR.actorUsername }
+    });
+    await client.query('COMMIT');
+    return { action: 'applied', ...change };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Link the CVE ids the stored document names and the report's entities lack.
+ * @param {import('pg').Pool} pool
+ * @param {{ report: string, apply?: boolean, explicitReason?: string|null }} args
+ */
+export async function linkAssertedCves(pool, args, { auditService = createAuditLogService(pool) } = {}) {
+  const report = await getReportByPublicId(pool, args.report);
+  if (!report) throw new Error(`report ${args.report} not found`);
+  const asserted = collectAssertedCves(report.canonical_document, { sourceUrl: report.source_url });
+  const missing = missingAssertedCves(asserted, await loadReportEntityLinks(pool, report.id));
+  if (!missing.length) return { action: 'noop', named: asserted.length, entities: [] };
+  if (!args.apply) return { action: 'would_link', named: asserted.length, entities: missing };
+  return correctReportMetadata(pool, report, {
+    action: AUDIT_ACTION.THREAT_LIBRARY_ENTITY_LINKS_ADDED,
+    reason: args.explicitReason,
+    auditService,
+    write: async (client) => {
+      const entities = missingAssertedCves(asserted, await loadReportEntityLinks(client, report.id));
+      if (!entities.length) return null;
+      for (const cve of entities) {
+        const row = await upsertEntity(client, { entity_type: 'vulnerability', name: cve.name });
+        await linkReportEntity(client, report.id, row.id, { evidence_text: cve.evidence_text, block_id: cve.block_id, section: cve.zone });
+      }
+      return { metadata: { links_added: entities.length, entities: entities.map(({ name, block_id, zone }) => ({ name, block_id, zone })) } };
+    }
+  });
+}
+
+async function readRetainedHtml(pool, reportId) {
+  const { rows } = await pool.query(
+    `SELECT storage_key FROM threat_report_artifacts
+     WHERE report_id = $1 AND artifact_type = 'url_fetch' AND storage_key IS NOT NULL
+     ORDER BY id DESC LIMIT 1`,
+    [reportId]
+  );
+  return rows[0] ? (await readArtifactBuffer(rows[0].storage_key)).toString('utf8') : null;
+}
+
+/**
+ * Fill a missing publication date from the retained source.
+ * @param {import('pg').Pool} pool
+ * @param {{ report: string, apply?: boolean, explicitReason?: string|null }} args
+ */
+export async function setPublicationDate(pool, args, { auditService = createAuditLogService(pool), loadHtml = readRetainedHtml } = {}) {
+  const report = await getReportByPublicId(pool, args.report);
+  if (!report) throw new Error(`report ${args.report} not found`);
+  if (report.published_at) return { action: 'noop', reason: 'already_populated', published_at: report.published_at };
+  const detection = detectReportPublicationDate({
+    sourceType: report.source_type,
+    sourceUrl: report.source_url,
+    html: report.source_type === 'url' ? await loadHtml(pool, report.id) : null,
+    document: report.canonical_document
+  });
+  const update = resolvePublicationDateUpdate(report, detection);
+  if (update.action !== 'write') return { action: 'noop', reason: detection.reason || update.reason };
+  const { fields } = update;
+  if (!args.apply) return { action: 'would_set', fields, evidence: detection.evidence };
+  return correctReportMetadata(pool, report, {
+    action: AUDIT_ACTION.THREAT_LIBRARY_PUBLICATION_DATE_SET,
+    reason: args.explicitReason,
+    auditService,
+    write: async (client) => {
+      const { rowCount } = await client.query(
+        `UPDATE threat_reports
+         SET published_at = $2, published_at_source = $3, published_at_precision = $4, published_at_raw = $5, updated_at = NOW()
+         WHERE id = $1 AND published_at IS NULL`,
+        [report.id, fields.published_at, fields.published_at_source, fields.published_at_precision, fields.published_at_raw]
+      );
+      if (!rowCount) return null;
+      return { before: { published_at: null }, after: fields, metadata: { extractor: detection.extractor, evidence: detection.evidence } };
+    }
+  });
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi, retry: retryAnalysis, 'unlink-placeholder-cves': unlinkPlaceholderCves };
+  const commands = { 'dismiss-source': dismissSource, 'refresh-extraction': refreshExtraction, 'rerun-ai': rerunAi, retry: retryAnalysis, 'unlink-placeholder-cves': unlinkPlaceholderCves, 'link-asserted-cves': linkAssertedCves, 'set-publication-date': setPublicationDate };
   if (!args.report || !commands[args.command]) {
-    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai|retry|unlink-placeholder-cves> --report <uuid> [--source <uuid>] [--apply]');
+    console.error('usage: threat-library-report-maintenance.js <dismiss-source|refresh-extraction|rerun-ai|retry|unlink-placeholder-cves|link-asserted-cves|set-publication-date> --report <uuid> [--source <uuid>] [--apply]');
     process.exit(2);
   }
   const pool = new pg.Pool(connectionConfig(!args.apply));
