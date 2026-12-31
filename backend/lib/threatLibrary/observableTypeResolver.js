@@ -111,8 +111,13 @@ import { isValidIpAddress } from '../publicIp.js';
  * its host reading when its delegated TLD is also a file extension
  * ("qurl[.]sh"); a URL ends at the ")" of a shell group followed by an
  * operator; "the plain string evil.example" is a host, not an artifact.
+ * v35 (review batch 36361-36391): a macOS application bundle is a file: a fanged
+ * "Name.app" spelled with a capital in the name ("System Services.app"), or any
+ * "x.app/Contents/…" path. A lower-case, defanged, declared or network-related
+ * .app name stays a host. A package registry followed by a package release
+ * ("crates.io: flate2 1.1.11") is a package reference.
  */
-export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v34';
+export const OBSERVABLE_TYPE_RESOLVER_VERSION = 'tl-type-resolver-v35';
 
 /**
  * Private-use DNS suffixes an organization's resolver serves (ICANN's reserved
@@ -605,6 +610,7 @@ export function classifyPathLikeShape(refanged) {
   if (SCHEME_RE.test(head)) return 'absolute_url';
   if (WINDOWS_PATH_RE.test(head)) return 'file_path';
   if (UNIX_ABS_PATH_RE.test(head)) return 'file_path';
+  if (MAC_BUNDLE_PATH_RE.test(head)) return 'file_path';
   if (RELATIVE_PATH_RE.test(head)) return 'relative_path';
   if (head.includes('/')) {
     const host = head.split('/')[0];
@@ -616,6 +622,18 @@ export function classifyPathLikeShape(refanged) {
   }
   return 'other';
 }
+
+/** "NotesHelper.app/Contents/MacOS/x": the inside of a macOS application bundle. */
+const MAC_BUNDLE_PATH_RE = /^[^\s/:]+\.app\/Contents(?:\/|$)/;
+/** "Services.app", "Chrome.Updater.app": a bundle name, capitalised in its last word. */
+const MAC_BUNDLE_NAME_RE = /(?:^|\.)[A-Z][A-Za-z0-9_-]*\.app$/;
+
+/** Public package registries a report cites a dependency from. */
+const PACKAGE_REGISTRY_HOSTS = new Set([
+  'crates.io', 'pypi.org', 'npmjs.com', 'www.npmjs.com', 'registry.npmjs.org', 'rubygems.org', 'packagist.org', 'nuget.org', 'www.nuget.org'
+]);
+/** ": flate2 1.1.11" — a package name and its release right after the registry. */
+const PACKAGE_RELEASE_AFTER_RE = /^\s*:\s*[@\w][\w./-]*\s+v?\d+\.\d+(?:\.\d+)*\b/;
 
 /** A publisher elision ("…", "[...]", "(…)") inside a value. */
 const ELIDED_VALUE_RE = /…|\[\s*(?:\.{2,}|…)\s*\]|\(\s*(?:\.{2,}|…)\s*\)/;
@@ -1113,6 +1131,18 @@ export function resolveDottedToken(raw, ctx = {}) {
   // a token audience / resource identifier): the dotted name identifies a
   // resource inside the URN; nothing connects to it as written.
   if (URN_PREFIX_BEFORE_RE.test(before)) return out('technical_artifact', 'urn_identifier');
+
+  // A macOS application bundle: a file whatever its .app suffix collides with
+  // (tl-type-resolver-v35).
+  if (
+    last === 'app' && !DEFANG_MARKER_RE.test(original) && !/:\/\/$/.test(before) && !inlineNetwork &&
+    (/^\/Contents(?:\/|$)/.test(after) || MAC_BUNDLE_NAME_RE.test(original))
+  ) {
+    return out('technical_artifact', 'file_mac_app_bundle');
+  }
+  if (PACKAGE_REGISTRY_HOSTS.has(lower) && PACKAGE_RELEASE_AFTER_RE.test(after)) {
+    return out('technical_artifact', 'package_release_reference');
+  }
 
   // 2. Parser knowledge: exact URL host / URL path basename.
   // Enrichment / OpenTip / VT lookup links put domains in their path

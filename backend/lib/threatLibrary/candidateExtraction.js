@@ -448,15 +448,21 @@ export {
  * (slavicVocabulary.js, tl-section-tree-v25); the registrar in a domain row's
  * registration note is a provider, not an Indicator; "(ws)://host" is a defanged
  * URL (tl-defang-v12).
+ * v85 (review batch 36361-36391): a SHA-256 the publisher states is wrapped for
+ * display is one digest, never two MD5s; a digest record table keeps the row
+ * its markup used as the header (tl-table-v30); a macOS application bundle
+ * ("System Services.app", "NotesHelper.app/Contents/MacOS/x") is a file, not a
+ * .app host; a package registry naming a package release ("crates.io: flate2
+ * 1.1.11") is a reference (tl-type-resolver-v35).
  */
-export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v84';
+export const THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION = 'tl-candidates-v85';
 
 import { normalizeObservable } from '../observable-normalization.js';
 import { refangObservable, refangTextForExtraction } from './defang.js';
 import { annotateDocumentZones } from './documentZones.js';
 import { applySectionTreeAuthority } from './sectionTree/authority.js';
 import { hostnameFromUrl } from './candidateTyping.js';
-import { joinWrappedUrlTail } from './tableSemantics.js';
+import { joinWrappedUrlTail, restoreRecordHeaderRows } from './tableSemantics.js';
 import {
   annotateDeclaredIndicatorLists,
   annotateListStances,
@@ -485,7 +491,7 @@ export function extractCandidatesWithDiagnostics(doc, opts = {}) {
   }
   const normalizedSourceUrl = sourceUrl ? normalizeObservable('url', refangObservable(sourceUrl)) : null;
 
-  const annotated = annotateDocumentZones(doc, { sourceUrl, sourceHost });
+  const annotated = annotateDocumentZones({ ...doc, blocks: restoreRecordHeaderRows(doc.blocks) }, { sourceUrl, sourceHost });
   const blocks = annotated.blocks || [];
   /** table block id → ordinal among the document's tables (evidence locator). */
   const tableOrdinals = new Map(blocks.filter((b) => b.type === 'table').map((b, i) => [b.id, i]));

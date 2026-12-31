@@ -45,8 +45,8 @@ function find(cands, type, value) {
 }
 
 test('versions: tl-candidates-v47, tl-type-resolver-v20', () => {
-  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v84');
-  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v34');
+  assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v85');
+  assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v35');
 });
 
 test('A. fqdn:// IOC-table hosts are domain Indicators', () => {
