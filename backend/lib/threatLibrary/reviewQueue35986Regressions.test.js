@@ -34,7 +34,7 @@ test('review queue 35986 contracts', () => {
   assert.equal(THREAT_LIBRARY_CANDIDATE_EXTRACTION_VERSION, 'tl-candidates-v86');
   assert.equal(TABLE_SEMANTICS_VERSION, 'tl-table-v31');
   assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v17');
-  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v9');
+  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v10');
 });
 
 const URL = 'https://publisher.example/advisory';

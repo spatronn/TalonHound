@@ -70,7 +70,7 @@ test('contract versions', () => {
   assert.equal(SECTION_TREE_VERSION, 'tl-section-tree-v25');
   assert.equal(OBSERVABLE_TYPE_RESOLVER_VERSION, 'tl-type-resolver-v35');
   assert.equal(HTML_BLOCKS_VERSION, 'threat_library_html_v17');
-  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v9');
+  assert.equal(PUBLICATION_DATE_EXTRACTOR_VERSION, 'tl-published-at-v10');
 });
 
 // --- FN-1: React streaming SSR segments --------------------------------------
