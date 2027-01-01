@@ -56,7 +56,7 @@ export const PUBLICATION_DATE_SOURCE_RANK = Object.freeze({
 export const PUBLICATION_DATE_PRECISIONS = Object.freeze(['date', 'datetime']);
 
 /** Bump when detection rules change (recorded next to every detection). */
-export const PUBLICATION_DATE_EXTRACTOR_VERSION = 'tl-published-at-v9';
+export const PUBLICATION_DATE_EXTRACTOR_VERSION = 'tl-published-at-v10';
 
 export function isValidPublicationDateSource(value) {
   return PUBLICATION_DATE_SOURCES.includes(String(value || '').toLowerCase());
@@ -532,8 +532,13 @@ function ancestorInfo(el) {
   return { inArticle, inNoise };
 }
 
-/** Text of the nearest preceding siblings (label lookup), bounded. */
-function precedingText(el, maxChars = 160) {
+/**
+ * Text of the nearest preceding siblings (label lookup), bounded. With
+ * `withinRow` the lookup stays in the element's own table row: a timeline row
+ * ending in "… v0.16.0 published" does not label the date that starts the next
+ * row (tl-published-at-v10).
+ */
+function precedingText(el, maxChars = 160, { withinRow = false } = {}) {
   const parts = [];
   let node = el;
   let hops = 0;
@@ -546,6 +551,7 @@ function precedingText(el, maxChars = 160) {
     }
     node = node.parent;
     hops += 1;
+    if (withinRow && node && String(node.name || '').toLowerCase() === 'tr') break;
     if (node && node.type === 'tag' && ['article', 'main', 'body', 'html'].includes(String(node.name || '').toLowerCase())) break;
   }
   return parts.join(' ').replace(/\s+/g, ' ').trim().slice(-maxChars);
@@ -575,7 +581,7 @@ export function extractHtmlTimePublicationDate(html, opts = {}) {
     if (/datepublished/i.test(String(a.itemprop || ''))) signal = 'itemprop';
     else if (a.pubdate != null) signal = 'pubdate';
     else if (PUBLISHED_CLASS_RE.test(ownHint) || PUBLISHED_CLASS_RE.test(parentHint)) signal = 'class';
-    else if (PUBLISHED_LABEL_RE.test(before)) signal = 'label';
+    else if (PUBLISHED_LABEL_RE.test(precedingText(el, 160, { withinRow: true }))) signal = 'label';
     const negative = NEGATIVE_CONTEXT_RE.test(`${ownHint} ${parentHint}`) || NEGATIVE_CONTEXT_RE.test(before.slice(-60));
     const parsed = signal && !negative && !inNoise ? parsePublicationDateValue(raw, opts) : null;
     considered.push({ where: 'time', raw, signal, negative, in_noise: inNoise, in_article: inArticle, parsed: parsed ? parsed.date : null });
@@ -753,7 +759,7 @@ export function extractVisiblePublicationDate(html, opts = {}) {
     else if (PUBLISHED_CLASS_RE.test(`${a.class || ''} ${a.id || ''}`) && exactDate) signal = 'class';
     else if (exactDate && isPublishedBylineChild(el)) signal = 'class';
     else if (exactDate && isTitleDateline(el, titleNorm)) signal = 'title_dateline';
-    else if (PUBLISHED_LABEL_RE.test(precedingText(el, 40)) && before.trim() === '' && after.trim().length <= 3) signal = 'label';
+    else if (PUBLISHED_LABEL_RE.test(precedingText(el, 40, { withinRow: true })) && before.trim() === '' && after.trim().length <= 3) signal = 'label';
     else if (
       before.trim() === ''
       && READING_TIME_BYLINE_RE.test(after)

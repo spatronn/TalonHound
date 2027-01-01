@@ -142,7 +142,7 @@ test('URL 4b: meta name published-date is a publication date (ISO, human day, pr
   assert.equal(d.raw_value, '2026-11-10');
   assert.equal(d.evidence.selector, 'meta[name="published-date"]');
   assert.equal(d.modified_at, '2026-11-11T08:00:00Z');
-  assert.equal(d.extractor, 'tl-published-at-v9');
+  assert.equal(d.extractor, 'tl-published-at-v10');
 
   const human = extractMetaPublicationDate('<meta name="published_date" content="10 Nov 2026">', { now });
   assert.equal(human.source, 'meta');
@@ -606,4 +606,27 @@ test('THIB export: date-only travels as YYYY-MM-DD and re-imports with the same 
   const instant = { published_at: new Date('2026-09-15T15:00:19Z'), published_at_precision: 'datetime' };
   assert.equal(publicationDateForExport(instant), '2026-09-15T15:00:19.000Z');
   assert.equal(publicationDateForExport({ published_at: null }), null);
+});
+
+// ---------------------------------------------------------------------------
+// tl-published-at-v10: a label belongs to its own table row
+// ---------------------------------------------------------------------------
+
+const timelineTable = (date) => `<table>
+  <tr><td>2026-09-10</td><td>17:16</td><td>Clean, immutable v0.16.0 published</td></tr>
+  <tr><td>${date}</td><td>12:00</td><td>Advisory updated</td></tr></table>`;
+
+test('visible date: a timeline row ending in "published" does not label the date of the next row', () => {
+  const byline = '<h1>CLI release swapped</h1><div class="post-date"><p>September 10, 2026</p></div>';
+  const withByline = extractVisiblePublicationDate(`<body>${byline}${timelineTable('2026-09-11')}</body>`, opts);
+  assert.equal(withByline.published_date, '2026-09-10');
+  assert.equal(extractVisiblePublicationDate(`<body>${timelineTable('2026-09-11')}</body>`, opts).published_date, null);
+  const time = extractHtmlTimePublicationDate(`<body>${timelineTable('<time datetime="2026-09-11">11 Sep</time>')}</body>`, opts);
+  assert.equal(time.published_date, null);
+});
+
+test('visible date: a label cell still dates the value cell of the same row', () => {
+  const row = (value) => `<body><table><tr><td>Severity</td><td>High</td></tr><tr><th>Published</th><td>${value}</td></tr></table></body>`;
+  assert.equal(extractVisiblePublicationDate(row('September 11, 2026'), opts).published_date, '2026-09-11');
+  assert.equal(extractHtmlTimePublicationDate(row('<time datetime="2026-09-11">11 Sep</time>'), opts).published_date, '2026-09-11');
 });
